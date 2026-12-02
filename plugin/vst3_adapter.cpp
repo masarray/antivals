@@ -92,7 +92,8 @@ public:
     }
     tresult PLUGIN_API setProcessing(TBool active)override{
         if(active){engine_.reset();telemetrySamples_=0;}
-        return AudioEffect::setProcessing(active);
+        // We implement this lifecycle transition; the SDK default is kNotImplemented.
+        return kResultOk;
     }
     uint32 PLUGIN_API getLatencySamples()override{return engine_.latency();}
     uint32 PLUGIN_API getTailSamples()override{return engine_.latency();}
