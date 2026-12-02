@@ -93,31 +93,12 @@ jobs:
           $bundle = Get-Item build-plugin/VST3/Release/AntiVals-Audition.vst3
           $validator = Get-Item build-plugin/bin/Release/validator.exe
           $process = Start-Process -FilePath $validator.FullName -ArgumentList ('"' + $bundle.FullName + '"') -Wait -PassThru -NoNewWindow -RedirectStandardOutput validator-out.txt -RedirectStandardError validator-err.txt
-          $log = (Get-Content validator-out.txt -Raw) + "`n" + (Get-Content validator-err.txt -Raw)
+          $log = (Get-Content validator-out.txt -Raw) + [Environment]::NewLine + (Get-Content validator-err.txt -Raw)
           $log | Write-Output
           if ($process.ExitCode -ne 0) { throw "Validator exit code $($process.ExitCode)" }
           if ($log -notmatch 'Result:\s+47 tests passed, 0 tests failed') { throw 'Validator summary mismatch' }
           $errors = @($log -split "\r?\n" | Where-Object { $_ -match '(?i)\berror\b' })
-          $allowed = '^\s*(?:Error:\s*)?IAudioProcessor::setupProcessing \(\.\.\) failed for samplerate (22050\.000|32000\.000|88200\.000|192000\.000|384000\.000|1234\.568|12345\.678|123456\.780|1234567\.800) Hz!\s*      - name: Package verified audition bundle
-        shell: pwsh
-        run: |
-          $bundles = @(Get-ChildItem build-plugin -Recurse -Directory -Filter 'AntiVals-Audition.vst3')
-          if ($bundles.Count -ne 1) { throw "Expected one VST3 bundle, found $($bundles.Count)" }
-          New-Item -ItemType Directory -Path stage | Out-Null
-          Copy-Item $bundles[0].FullName stage -Recurse
-          Copy-Item sdk/LICENSE.txt stage/Steinberg-SDK-LICENSE.txt
-          Copy-Item plugin/README.md stage/AUDITION-README.md
-          Copy-Item validator-report.txt stage/validator-report.txt
-          $env:GITHUB_SHA | Set-Content stage/revision.txt
-          Get-ChildItem stage -Recurse -File | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash)  $($_.Path.Substring($PWD.Path.Length+7))" } | Set-Content stage/sha256.txt
-      - name: Upload Windows audition VST3 (not release)
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        with:
-          name: AntiVals-Windows-VST3-Audition
-          path: stage/
-          retention-days: 14
-          if-no-files-found: error
-
+          $allowed = '^\s*(?:Error:\s*)?IAudioProcessor::setupProcessing \(\.\.\) failed for samplerate (22050\.000|32000\.000|88200\.000|192000\.000|384000\.000|1234\.568|12345\.678|123456\.780|1234567\.800) Hz!\s*$'
           $unexpected = @($errors | Where-Object { $_ -notmatch $allowed })
           if ($unexpected.Count -gt 0) { throw "Unexpected validator errors: $($unexpected -join '; ')" }
           $log | Set-Content validator-report.txt
@@ -130,6 +111,7 @@ jobs:
           Copy-Item $bundles[0].FullName stage -Recurse
           Copy-Item sdk/LICENSE.txt stage/Steinberg-SDK-LICENSE.txt
           Copy-Item plugin/README.md stage/AUDITION-README.md
+          Copy-Item validator-report.txt stage/validator-report.txt
           $env:GITHUB_SHA | Set-Content stage/revision.txt
           Get-ChildItem stage -Recurse -File | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash)  $($_.Path.Substring($PWD.Path.Length+7))" } | Set-Content stage/sha256.txt
       - name: Upload Windows audition VST3 (not release)
