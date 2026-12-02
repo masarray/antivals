@@ -67,3 +67,41 @@ jobs:
       - run: ctest --test-dir build-san --timeout 60 --output-on-failure -V
         env:
           ASAN_OPTIONS: detect_leaks=1
+  vst3-audition:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Fetch pinned MIT SDK
+        shell: pwsh
+        run: |
+          git clone --depth 1 --branch v3.8.0_build_66 https://github.com/steinbergmedia/vst3sdk.git sdk
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((git -C sdk rev-parse HEAD) -ne '9fad9770f2ae8542ab1a548a68c1ad1ac690abe0') { throw 'SDK pin mismatch' }
+          git -C sdk submodule update --init --recursive base cmake pluginterfaces public.sdk
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Configure audition VST3
+        shell: pwsh
+        run: cmake -S plugin -B build-plugin -A x64 "-DANTIVALS_VST3_SDK=$PWD/sdk"
+      - name: Build and run SDK validator
+        run: cmake --build build-plugin --config Release --target AntiValsAudition --parallel 2
+      - name: Package verified audition bundle
+        shell: pwsh
+        run: |
+          $bundles = @(Get-ChildItem build-plugin -Recurse -Directory -Filter 'AntiVals-Audition.vst3')
+          if ($bundles.Count -ne 1) { throw "Expected one VST3 bundle, found $($bundles.Count)" }
+          New-Item -ItemType Directory -Path stage | Out-Null
+          Copy-Item $bundles[0].FullName stage -Recurse
+          Copy-Item sdk/LICENSE.txt stage/Steinberg-SDK-LICENSE.txt
+          Copy-Item plugin/README.md stage/AUDITION-README.md
+          $env:GITHUB_SHA | Set-Content stage/revision.txt
+          Get-ChildItem stage -Recurse -File | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash)  $($_.Path.Substring($PWD.Path.Length+7))" } | Set-Content stage/sha256.txt
+      - name: Upload Windows audition VST3 (not release)
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: AntiVals-Windows-VST3-Audition
+          path: stage/
+          retention-days: 14
+          if-no-files-found: error
