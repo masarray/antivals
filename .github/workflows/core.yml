@@ -44,12 +44,15 @@ jobs:
         run: |
           curl --fail --location --retry 2 --max-time 120 'https://zenodo.org/record/5578807/files/vocadito.zip?download=1' -o "$RUNNER_TEMP/vocadito.zip"
           python3 tools/corpus_eval.py "$RUNNER_TEMP/vocadito.zip" ./build/pitch_trace corpus-report.json
+          python3 tools/render_corpus.py "$RUNNER_TEMP/vocadito.zip" ./build/render_pcm render-report.json
       - name: Upload real vocal metrics
         if: runner.os == 'Linux'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: AntiVals-Vocadito-Report
-          path: corpus-report.json
+          path: |
+            corpus-report.json
+            render-report.json
           retention-days: 14
           if-no-files-found: error
   sanitizers:
