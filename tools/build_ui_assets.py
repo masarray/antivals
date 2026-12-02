@@ -18,13 +18,13 @@ for c in list(header):
     if c.get("id","") in ("undo-icon","redo-icon","preset-chevron") or (c.tag==tag("rect") and x in (711,713)) or (c.tag==tag("text") and x in (475,731,768,897,1019.5)) or c.tag==tag("circle"):header.remove(c)
 node(header,"rect",x=260,y=14,width=90,height=33,rx=8,fill="#17151e",stroke="#423b4b",stroke_width=".8")
 node(header,"path",d="M332 28 L337 33 L342 28",fill="none",stroke="#bfb5ce",stroke_width="1.5",stroke_linecap="round")
-text(header,475,35,"Scale preset",13,anchor="middle")
+
 node(header,"path",d="M579 28 L584 33 L589 28",fill="none",stroke="#bfb5ce",stroke_width="1.5",stroke_linecap="round")
 
 setup=find(root,"musical-setup")
 remove(setup,lambda c:c.tag==tag("text") and c.get("y")=="106")
-remove(setup,lambda c:c.get("id") in ("setup-chevron-0","setup-chevron-1","setup-chevron-3"))
-text(setup,33,106,"Auto · 70–1000 Hz",13,"#aaa3b7");text(setup,254,106,"Mask",13,"#aaa3b7");text(setup,537,106,"Lab · 32 ms",13,"#dcd5ec")
+remove(setup,lambda c:c.get("id") in ("setup-chevron-0","setup-chevron-3"))
+text(setup,33,106,"Auto · 70–1000 Hz",13,"#aaa3b7");text(setup,537,106,"Lab · 32 ms",13,"#dcd5ec")
 remove(find(root,"pitch-spectrum"),lambda c:c.tag in (tag("text"),tag("circle")))
 ticks=[]
 for dial in ("speed","amount","sustain"):
@@ -38,7 +38,7 @@ for dial in ("speed","amount","sustain"):
     if len(a) not in (82,66):raise ValueError("Tick count")
     ticks.append((dial,a));remove(g,lambda c:c.get("id")==dial+"-dial-digital-value")
 mode=find(root,"mode-and-heatmap")
-remove(mode,lambda c:(c.tag==tag("rect") and (c.get("y")=="506" or (float(c.get("x","0"))>=365 and 497<=float(c.get("y","0"))<=532))) or (c.tag==tag("text") and c.text in ("Off","Short","Mid","Long")))
+remove(mode,lambda c:(c.tag==tag("rect") and (c.get("y")=="506" or (float(c.get("x","0"))>=365 and 497<=float(c.get("y","0"))<=532))) or (c.tag==tag("text") and c.text in ("Off","Short","Mid","Long","IN","OUT")))
 scale=find(root,"scale-editor")
 remove(scale,lambda c:c.get("id","").startswith(("white-","black-")) or (c.tag==tag("text") and c.text in ("E","ROOT NOTE","Audition")) or (c.tag==tag("rect") and c.get("x")=="923") or (c.tag==tag("path") and c.get("d","").startswith("M943 649")))
 text(scale,982,586,"SCALE MASK",10,"#b0a5bc","middle");text(scale,982,658,"Manual notes",12,"#aaa3b7","middle")

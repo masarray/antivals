@@ -18,7 +18,23 @@ inline Telemetry unpackTelemetry(double v)noexcept{
     const int note=int(bits&255u)-1,cents=int((bits>>8)&1023u)-400;
     return note<=127&&cents<=400?Telemetry{note,cents,bits>>18}:Telemetry{};
 }
-struct EditorState {Config config{};Telemetry telemetry{};bool fresh{};};
+// Extended transport is internal to processor/controller messages, not a host automation parameter.
+struct LiveFrame {Telemetry pitch{};int renderedCents{},wet{};unsigned serial{};};
+inline std::uint64_t packLive(LiveFrame f) noexcept{
+    const auto p=std::uint64_t(std::llround(packTelemetry(f.pitch)*telemetryMax));
+    return p|(std::uint64_t(std::clamp(f.renderedCents,-400,400)+400)<<24)|(std::uint64_t(std::clamp(f.wet,0,100))<<34)|(std::uint64_t(f.serial&65535u)<<41);
+}
+inline LiveFrame unpackLive(std::uint64_t v)noexcept{
+    return {unpackTelemetry(double(v&telemetryMax)/telemetryMax),int((v>>24)&1023)-400,int((v>>34)&127),unsigned((v>>41)&65535)};
+}
+struct EditorState {Config config{};Telemetry telemetry{};bool fresh{};int renderedCents{},wet{};unsigned serial{};bool detailed{};std::array<int,80> history{};unsigned historyCount{},historyHead{};};
+struct VocalPreset {const wchar_t* name;double speed,amount,sustain;int stabilizer;};
+inline constexpr std::array<VocalPreset,3> vocalPresets{{{L"Natural Vocal",45,85,40,1},{L"Hard Tune",0,100,0,0},{L"Gentle Vocal",95,55,65,2}}};
+inline const wchar_t* presetName(const Config& c)noexcept{
+    for(const auto& p:vocalPresets)if(c.get(ParameterId::Speed)==p.speed&&c.get(ParameterId::Amount)==p.amount&&c.get(ParameterId::Sustain)==p.sustain&&c.get(ParameterId::Stabilizer)==p.stabilizer)return p.name;
+    return L"Custom Vocal";
+}
+inline constexpr Rect historyRect{363,495,613,39};
 inline constexpr std::array<int,7> major{0,2,4,5,7,9,11},minor{0,2,3,5,7,8,10};
 constexpr int scaleMask(int root,bool naturalMinor)noexcept{
     if(root<0||root>11)return 4095;
@@ -40,7 +56,7 @@ inline ParameterId dialAt(double x,double y)noexcept{
     }return static_cast<ParameterId>(0);
 }
 inline bool same(const EditorState& a,const EditorState& b)noexcept{
-    if(a.fresh!=b.fresh||a.telemetry.note!=b.telemetry.note||a.telemetry.commandCents!=b.telemetry.commandCents)return false;
+    if(a.detailed!=b.detailed||a.serial!=b.serial||a.renderedCents!=b.renderedCents||a.wet!=b.wet||a.historyHead!=b.historyHead||a.fresh!=b.fresh||a.telemetry.note!=b.telemetry.note||a.telemetry.commandCents!=b.telemetry.commandCents)return false;
     for(auto& p:parameterSchema)if(a.config.get(p.id)!=b.config.get(p.id))return false;
     return true;
 }

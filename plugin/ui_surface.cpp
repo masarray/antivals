@@ -1,6 +1,7 @@
 #include "ui_surface.hpp"
 #include "ui_ticks.hpp"
 #include <cwchar>
+#include <numbers>
 namespace antivals::ui {
 using namespace Gdiplus;
 namespace {
@@ -60,11 +61,13 @@ void Surface::paint(Graphics& g,const EditorState& s)const{
     crop(g,a,{0,0,width,height},0,0,width,height);
     const auto src=std::clamp(int(c.get(ParameterId::Source)),0,3);
     label(g,sources[src],270,14,61,33,13,whiteInk,false);
+    label(g,presetName(c),373,14,197,33,13,whiteInk);
     label(g,src==1||src==2?L"MANUAL FALLBACK":L"AUDITION",650,14,200,33,11,muted);
     const bool isBypassed=c.get(ParameterId::Bypass)!=0;
     if(isBypassed)roundFill(g,{978,14,83,33},Color(255,94,68,119),16);
     label(g,isBypassed?L"Bypassed":L"Bypass",978,14,83,33,13,whiteInk);
     const int mask=int(c.get(ParameterId::ManualMask));
+    label(g,L"Select",254,88,74,28,13,whiteInk,false);
     label(g,mask==4095?L"Chromatic":L"Custom",375,88,115,28,13,whiteInk,false);
     auto tuning=std::to_wstring(int(std::lround(c.get(ParameterId::Reference))))+L" Hz";
     label(g,tuning.c_str(),737,88,101,28,13,whiteInk,false);
@@ -78,17 +81,43 @@ void Surface::paint(Graphics& g,const EditorState& s)const{
     digits(g,a,sv,941,336,sv<=-100?.72:.85);
     const int detected=s.fresh&&s.telemetry.note>=0&&s.telemetry.note<=127?s.telemetry.note:-1;
     if(detected>=0){
+        // Coalesced pitch data animates a bounded native lens. Geometry follows
+        // the existing signature curves; no animation while signal is absent.
+        const double phase=double(s.serial%120)*.15,energy=s.detailed?double(s.wet)/100.:.35;
+        const double bend=std::clamp(double(s.detailed?s.renderedCents:s.telemetry.commandCents)/100.,-1.,1.);
+        for(int j=0;j<9;++j){
+            std::array<PointF,97> pts{};
+            const double phi=phase+j*.19;
+            for(int i=0;i<=96;++i){
+                const double t=2*std::numbers::pi*i/96.,r=1+.025*(1+energy)*std::sin(4*t+phi);
+                pts[i]=PointF(float(522+205*r*std::cos(t)),float(292+(91+13*energy)*r*std::sin(t)+15*bend*std::sin(2*t+phi)+12*std::sin(t+phi)));
+            }
+            Pen p(Color(BYTE(44+85*energy),BYTE(150+6*j),BYTE(126+5*j),245),1.25f);
+            g.DrawLines(&p,pts.data(),int(pts.size()));
+        }
         const auto note=std::wstring(notes[detected%12])+std::to_wstring(detected/12-1);
         label(g,note.c_str(),272,240,500,80,65,whiteInk);
-        auto cents=std::to_wstring(s.telemetry.commandCents)+L" cents command";
+        auto cents=std::to_wstring(s.detailed?s.renderedCents:s.telemetry.commandCents)+(s.detailed?L" cents applied ratio":L" cents command");
         label(g,cents.c_str(),272,316,500,31,18,Color(255,213,188,255));
-        label(g,isBypassed?L"BYPASSED":L"DETECTED",272,346,500,18,10,accent);
+        const auto status=isBypassed?std::wstring(L"BYPASSED"):s.detailed?std::wstring(s.wet>0?L"CORRECTING · WET ":L"DETECTED · DRY ")+std::to_wstring(s.wet)+L"%":std::wstring(L"DETECTED · HOST TELEMETRY");
+        label(g,status.c_str(),272,346,500,18,10,accent);
     }else{
         label(g,L"\u2014",272,240,500,80,65,whiteInk);
         label(g,s.fresh?L"No voiced input":L"Waiting for host pitch data",272,316,500,31,18,Color(255,213,188,255));
         label(g,isBypassed?L"BYPASSED":s.fresh?L"LISTENING":L"NO TELEMETRY",272,346,500,18,10,muted);
     }
-    label(g,L"Pitch history unavailable in audition",363,495,613,39,11,muted);
+    label(g,L"CORR",323,495,38,39,10,muted);
+    if(s.fresh&&s.detailed&&s.historyCount){
+        Pen zero(Color(90,140,130,156),1.f);g.DrawLine(&zero,368.f,514.f,971.f,514.f);
+        Pen line(Color(230,183,159,248),1.5f);
+        for(unsigned i=1;i<s.historyCount;++i){
+            const auto k=(s.historyHead+s.history.size()-s.historyCount+i)%s.history.size(),prev=(k+s.history.size()-1)%s.history.size();
+            if(s.history[k]==1000||s.history[prev]==1000)continue;
+            const float x=970.f-float(s.historyCount-1-i)*7.5f;
+            const auto y=[](int cents){return 514.f-std::clamp(float(cents)/100.f,-1.f,1.f)*15.f;};
+            g.DrawLine(&line,x-7.5f,y(s.history[prev]),x,y(s.history[k]));
+        }
+    }else label(g,s.fresh?L"Waiting for applied-ratio data":L"No live correction history",363,495,613,39,11,muted);
     const wchar_t* st[]={L"Off",L"Short",L"Mid",L"Long"};
     const int selected=int(c.get(ParameterId::Stabilizer));
     for(int i=0;i<4;++i){if(i==selected)roundFill(g,{24+70*i,506,70,26},Color(255,102,79,139),13);label(g,st[i],24+70*i,504,70,30,12,i==selected?whiteInk:muted);}

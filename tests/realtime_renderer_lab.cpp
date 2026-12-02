@@ -55,6 +55,15 @@ int main(){
     check(seamCount>0&&maxEntryDelta==0,"loss seam continuity");
     check(maxSeamPeak<=3.200001&&maxSeamGain<1e-6,"seam convex peak and gain");
     EngineCore e,f;check(e.prepare(48000)&&f.prepare(48000),"engine prepare");
+    check(e.set(ParameterId::Speed,0)&&e.set(ParameterId::Amount,100)&&e.set(ParameterId::ManualMask,1<<9),"hard preset");
+    std::vector<float> stereo(48000);
+    double maxLinkedError=0;
+    for(int i=0;i<48000;++i){float x=float(.5*std::sin(2*std::numbers::pi*233*i/48000));const auto y=e.pushStereo(x,-x);stereo[i]=y.first;maxLinkedError=std::max(maxLinkedError,std::abs(double(y.first)+y.second));}
+    const double hardHz=pitch(std::span<const float>(stereo).subspan(24000,12000),48000,220);
+    std::cout<<"stereo_hard_hz="<<hardHz<<" linked_delta="<<maxLinkedError<<'\n';
+    check(std::abs(hardHz-220)<5&&maxLinkedError<1e-6&&e.latest().rendererFaults==0,"linked stereo hard correction");
+    for(const auto& p:parameterSchema)check(e.set(p.id,p.initial),"restore default parameter");
+    check(e.prepare(48000),"restore default engine");
     std::vector<float> x(48000),a,b;
     for(std::size_t i=0;i<x.size();++i)x[i]=static_cast<float>(.7*std::sin(2*std::numbers::pi*225*i/48000));
     a=b=x;e.process(a.data(),a.size());for(std::size_t i=0;i<b.size();){const auto n=std::min<std::size_t>(1+(i*13)%509,b.size()-i);f.process(b.data()+i,n);i+=n;}

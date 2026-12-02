@@ -72,14 +72,16 @@ public:
     static FUnknown* create(void*){return static_cast<IAudioProcessor*>(new Processor);}
     tresult PLUGIN_API initialize(FUnknown* context)override{
         const auto r=AudioEffect::initialize(context);if(r!=kResultOk)return r;
-        addAudioInput(STR16("Mono Vocal"),SpeakerArr::kMono);
-        addAudioOutput(STR16("Mono Vocal"),SpeakerArr::kMono);
+        addAudioInput(STR16("Vocal In"),SpeakerArr::kStereo);
+        addAudioOutput(STR16("Vocal Out"),SpeakerArr::kStereo);
         addEventInput(STR16("MIDI Targets"),16);
         return kResultOk;
     }
     tresult PLUGIN_API setBusArrangements(SpeakerArrangement* in,int32 ni,SpeakerArrangement* out,int32 no)override{
-        if(!in||!out||ni!=1||no!=1||in[0]!=SpeakerArr::kMono||out[0]!=SpeakerArr::kMono)return kResultFalse;
-        return AudioEffect::setBusArrangements(in,ni,out,no);
+        if(!in||!out||ni!=1||no!=1||in[0]!=out[0]||(in[0]!=SpeakerArr::kMono&&in[0]!=SpeakerArr::kStereo))return kResultFalse;
+        const auto result=AudioEffect::setBusArrangements(in,ni,out,no);
+        if(result==kResultTrue)channels_=in[0]==SpeakerArr::kStereo?2:1;
+        return result;
     }
     tresult PLUGIN_API canProcessSampleSize(int32 size)override{return size==kSample32?kResultTrue:kResultFalse;}
     tresult PLUGIN_API setupProcessing(ProcessSetup& setup)override{
@@ -87,11 +89,11 @@ public:
         return AudioEffect::setupProcessing(setup);
     }
     tresult PLUGIN_API setActive(TBool active)override{
-        if(active){engine_.reset();telemetrySamples_=0;}
+        if(active){engine_.reset();telemetrySamples_=0;live_.store(0,std::memory_order_release);}
         return AudioEffect::setActive(active);
     }
     tresult PLUGIN_API setProcessing(TBool active)override{
-        if(active){engine_.reset();telemetrySamples_=0;}
+        if(active){engine_.reset();telemetrySamples_=0;live_.store(0,std::memory_order_release);}
         // We implement this lifecycle transition; the SDK default is kNotImplemented.
         return kResultOk;
     }
@@ -160,22 +162,29 @@ public:
             }
         };
         if(data.numSamples>0&&data.numInputs==1&&data.numOutputs==1&&data.inputs&&data.outputs&&
-           data.inputs[0].numChannels==1&&data.outputs[0].numChannels==1&&
-           data.inputs[0].channelBuffers32&&data.outputs[0].channelBuffers32&&
-           data.outputs[0].channelBuffers32[0]){
-            const auto* input=data.inputs[0].channelBuffers32[0];
-            auto* output=data.outputs[0].channelBuffers32[0];
-            const bool silent=!input||(data.inputs[0].silenceFlags&1);
-            bool outputSilent=true;
+           data.inputs[0].numChannels==channels_&&data.outputs[0].numChannels==channels_&&
+           data.inputs[0].channelBuffers32&&data.outputs[0].channelBuffers32){
+            auto& ib=data.inputs[0];auto& ob=data.outputs[0];
+            if(!ob.channelBuffers32[0]||(channels_==2&&!ob.channelBuffers32[1]))return kResultFalse;
+            const float* l=ib.channelBuffers32[0];const float* r=channels_==2?ib.channelBuffers32[1]:nullptr;
+            const bool sl=!l||(ib.silenceFlags&1),sr=!r||(ib.silenceFlags&2);
+            bool zl=true,zr=true;
             for(int32 i=0;i<data.numSamples;++i){
                 if(count||eventValid)apply(i);
-                const float x=silent?0.f:input[i];
-                const float y=engine_.push(x);output[i]=y;outputSilent&=y==0;
+                const float x=sl?0.f:l[i],y=sr?0.f:r[i];
+                if(channels_==2){
+                    const auto v=engine_.pushStereo(x,y);
+                    ob.channelBuffers32[0][i]=v.first;ob.channelBuffers32[1][i]=v.second;
+                    zl&=v.first==0;zr&=v.second==0;
+                }else{
+                    const float v=engine_.push(x);ob.channelBuffers32[0][i]=v;zl&=v==0;
+                }
             }
-            data.outputs[0].silenceFlags=outputSilent?1:0;
+            ob.silenceFlags=(zl?1u:0u)|(channels_==2&&zr?2u:0u);
         }else if(data.numSamples>0&&(data.numInputs!=0||data.numOutputs!=0))return kResultFalse;
         apply(data.numSamples);
-        // One host observation every ~50ms. No direct DSP/UI object coupling.
+        // Audio owner publishes a single bounded atomic observation. Host queue
+        // remains a compatibility fallback; messages are ONLY sent on UI request.
         telemetrySamples_+=static_cast<unsigned>(data.numSamples);
         if(data.numSamples>0&&telemetrySamples_>=static_cast<unsigned>(processSetup.sampleRate/20)){
             telemetrySamples_=0;const auto& o=engine_.latest();int note=-1;
@@ -183,16 +192,30 @@ public:
                 const double m=69+12*std::log2(o.inputHz/engine_.config().get(ParameterId::Reference));
                 if(std::isfinite(m)&&m>=0&&m<=127)note=int(std::lround(m));
             }
+            ui::Telemetry t{note,int(std::lround(o.commandCents)),++telemetrySequence_};
+            const auto rendered=int(std::lround(1200*std::log2(std::max(.01,o.renderRatio))));
+            live_.store(ui::packLive({t,rendered,int(std::lround(100*o.wetMix)),telemetrySequence_}),std::memory_order_release);
             if(data.outputParameterChanges){
                 int32 index=0,point=0;auto* queue=data.outputParameterChanges->addParameterData(ui::telemetryId,index);
-                if(queue)queue->addPoint(data.numSamples-1,ui::packTelemetry({note,int(std::lround(o.commandCents)),++telemetrySequence_}),point);
+                if(queue)queue->addPoint(data.numSamples-1,ui::packTelemetry(t),point);
             }
         }
         if(changed)applied_.write(engine_.config());
         if(restoredState)consumed_.store(rev);
         return kResultOk;
     }
+    tresult PLUGIN_API notify(IMessage* msg)override{
+        if(msg&&msg->getMessageID()&&std::strcmp(msg->getMessageID(),"AntiVals.Poll")==0){
+            auto response=owned(allocateMessage());if(!response)return kResultFalse;
+            response->setMessageID("AntiVals.Live");
+            if(response->getAttributes()->setInt("frame",static_cast<int64>(live_.load(std::memory_order_acquire)))!=kResultOk)return kResultFalse;
+            return sendMessage(response);
+        }
+        return AudioEffect::notify(msg);
+    }
 private:
+    int32 channels_{2};
+    std::atomic<std::uint64_t> live_{0};
     unsigned telemetrySamples_{},telemetrySequence_{};
     EngineCore engine_{};
     ConfigSnapshot pending_{},applied_{};
@@ -229,10 +252,23 @@ public:
         for(auto& p:parameterSchema)setParamNormalized(static_cast<ParamID>(p.id),normalized(p,c.get(p.id)));
         return kResultOk;
     }
+    tresult PLUGIN_API notify(IMessage* msg)override{
+        if(msg&&msg->getMessageID()&&std::strcmp(msg->getMessageID(),"AntiVals.Live")==0){
+            int64 frame=0;if(msg->getAttributes()->getInt("frame",frame)!=kResultOk||frame<0)return kResultFalse;
+            live_.store(static_cast<std::uint64_t>(frame),std::memory_order_release);
+            if(frame)setParamNormalized(ui::telemetryId,ui::packTelemetry(ui::unpackLive(static_cast<std::uint64_t>(frame)).pitch));
+            return kResultOk;
+        }
+        return EditController::notify(msg);
+    }
+    std::uint64_t poll(){if(getPeer())sendMessageID("AntiVals.Poll");return live_.load(std::memory_order_acquire);}
     IPlugView* PLUGIN_API createView(FIDString name)override{
         return name&&std::strcmp(name,ViewType::kEditor)==0?createNativeEditor(this):nullptr;
     }
+private:
+    std::atomic<std::uint64_t> live_{0};
 };
+std::uint64_t requestNativeTelemetry(EditController* c){return static_cast<Controller*>(c)->poll();}
 }
 using namespace Steinberg;
 using namespace Steinberg::Vst;

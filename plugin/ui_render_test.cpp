@@ -16,7 +16,8 @@ int main(){
     state.config.set(antivals::ParameterId::Amount,100);
     state.config.set(antivals::ParameterId::Sustain,-100);
     state.config.set(antivals::ParameterId::ManualMask,scaleMask(4,true));
-    state.telemetry={64,-24,1};state.fresh=true;
+    state.telemetry={64,-24,1};state.fresh=true;state.detailed=true;state.renderedCents=-21;state.wet=96;state.serial=42;
+    for(int i=0;i<80;++i)state.history[i]=int(-21+15*std::sin(i*.2));state.historyCount=80;
     if(!render(L"ui-active.png",1)||!render(L"ui-active-200.png",2))return 1;
     state.fresh=false;state.config.set(antivals::ParameterId::Bypass,1);
     if(!render(L"ui-bypass.png",1))return 1;
