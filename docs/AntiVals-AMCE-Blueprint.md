@@ -1,9 +1,11 @@
 # AntiVals — Adaptive Musical Correction Engine (AMCE)
-**Research, product requirements, architecture and qualification blueprint v0.2 | 2026-12-03**
+**Research, product requirements, architecture and qualification blueprint v0.3 | 2026-12-03**
 
 Status: PROPOSED; not implemented, benchmarked, or release-qualified. This is an independent design derived from public documentation and research, not a description of competitors' proprietary algorithms. Preserve assets/ui/AntiVals-ui.svg at blob 83294b1a7b15db89658d987b187004f52e18c34a (approved visual direction). Do not merge or release without owner approval.
 
 **Normative architecture extension:** [Realtime architecture and musical-context contract v0.2](AntiVals-Realtime-Architecture-v0.2.md). This extension supersedes the narrower deployment, manual-only source scope and generic concurrency guidance below; all quality gates remain.
+
+**Normative sound-quality extension:** [Natural Vocal & Signal Integrity v0.3](AntiVals-Natural-Vocal-Signal-Integrity-v0.3.md). Adds amplitude invariance, oracle renderer isolation, voiced/unvoiced continuity, headroom and artifact gates to M1–M3. No production renderer selection until these gates pass.
 
 ## 1. Product intent and scope
 AntiVals is a lightweight native VST3 monophonic vocal pitch corrector for live sound, streaming, recording and studio work. The product should correct intonation rather than erase musical expression; preserve vowel identity, articulation, timing and dynamics; recover transparently from uncertainty; offer deliberate hard tuning. No browser runtime, required internet, model download, GPU, heavy inference runtime, DAW transport assumption or compulsory cloud service. First release Windows x64; C++20 DSP independent of JUCE/VST3, CMake, native UI. Mono input/output and linked dual-mono stereo only where routing behavior is explicitly defined and qualified; unrelated stereo voices, polyphonic mixes, harmonizers, offline graphical editing and automatic accompaniment separation out of scope. Manual key/scale is the default authority. Explicit Listen, Follow Music and MIDI Targets are planned modes with validated precedence and safe fallback defined in the v0.2 extension. One shared core for independent VST3 and future ArSonMix built-in. One continuous audio stream; no dependence on editor being open.
