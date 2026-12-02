@@ -1,0 +1,23 @@
+#pragma once
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <objidl.h>
+#include <gdiplus.h>
+#include <shlwapi.h>
+#include <memory>
+#include <string>
+#include "../model/editor_vm.hpp"
+namespace antivals::ui {
+class Surface {
+public:
+    Surface()=default;~Surface();
+    Surface(const Surface&)=delete;Surface& operator=(const Surface&)=delete;
+    bool open()noexcept;
+    void paint(Gdiplus::Graphics&,const EditorState&)const;
+private:
+    ULONG_PTR token_{};IStream* stream_{};
+    std::unique_ptr<Gdiplus::Bitmap> atlas_;
+};
+}

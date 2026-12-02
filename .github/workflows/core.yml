@@ -82,11 +82,19 @@ jobs:
           if ((git -C sdk rev-parse HEAD) -ne '9fad9770f2ae8542ab1a548a68c1ad1ac690abe0') { throw 'SDK pin mismatch' }
           git -C sdk submodule update --init --recursive base cmake pluginterfaces public.sdk
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build SVG-derived UI assets
+        shell: pwsh
+        run: |
+          npm install --prefix build-assets --no-save --ignore-scripts --no-audit --no-fund @resvg/resvg-js@2.6.2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tools/build_ui_assets.py assets/ui/AntiVals-ui.svg build-plugin/ui-assets
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node tools/rasterize_ui.cjs build-plugin/ui-assets build-assets
       - name: Configure audition VST3
         shell: pwsh
         run: cmake -S plugin -B build-plugin -A x64 "-DANTIVALS_VST3_SDK=$PWD/sdk"
       - name: Build audition and SDK validator
-        run: cmake --build build-plugin --config Release --target AntiValsAudition validator --parallel 2
+        run: cmake --build build-plugin --config Release --target AntiValsAudition validator ui_render_test --parallel 2
       - name: Validate compiled VST3 independently of MSBuild
         shell: pwsh
         run: |
@@ -102,6 +110,13 @@ jobs:
           $unexpected = @($errors | Where-Object { $_ -notmatch $allowed })
           if ($unexpected.Count -gt 0) { throw "Unexpected validator errors: $($unexpected -join '; ')" }
           $log | Set-Content validator-report.txt
+      - name: Native renderer snapshots
+        shell: pwsh
+        run: |
+          $exe = @(Get-ChildItem build-plugin -Recurse -File -Filter ui_render_test.exe)
+          if ($exe.Count -ne 1) { throw 'Native renderer smoke executable not found' }
+          & $exe[0].FullName
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Package verified audition bundle
         shell: pwsh
         run: |
@@ -112,6 +127,7 @@ jobs:
           Copy-Item sdk/LICENSE.txt stage/Steinberg-SDK-LICENSE.txt
           Copy-Item plugin/README.md stage/AUDITION-README.md
           Copy-Item validator-report.txt stage/validator-report.txt
+          Copy-Item ui-*.png stage/
           $env:GITHUB_SHA | Set-Content stage/revision.txt
           Get-ChildItem stage -Recurse -File | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash)  $($_.Path.Substring($PWD.Path.Length+7))" } | Set-Content stage/sha256.txt
       - name: Upload Windows audition VST3 (not release)

@@ -1,4 +1,7 @@
 #include "engine_core.hpp"
+#include "native_editor.hpp"
+#include "../model/editor_vm.hpp"
+#include <cstring>
 #include "public.sdk/source/vst/vstaudioeffect.h"
 #include "public.sdk/source/vst/vsteditcontroller.h"
 #include "public.sdk/source/main/pluginfactory.h"
@@ -84,11 +87,11 @@ public:
         return AudioEffect::setupProcessing(setup);
     }
     tresult PLUGIN_API setActive(TBool active)override{
-        if(active)engine_.reset();
+        if(active){engine_.reset();telemetrySamples_=0;}
         return AudioEffect::setActive(active);
     }
     tresult PLUGIN_API setProcessing(TBool active)override{
-        if(active)engine_.reset();
+        if(active){engine_.reset();telemetrySamples_=0;}
         return AudioEffect::setProcessing(active);
     }
     uint32 PLUGIN_API getLatencySamples()override{return engine_.latency();}
@@ -171,11 +174,25 @@ public:
             data.outputs[0].silenceFlags=outputSilent?1:0;
         }else if(data.numSamples>0&&(data.numInputs!=0||data.numOutputs!=0))return kResultFalse;
         apply(data.numSamples);
+        // One host observation every ~50ms. No direct DSP/UI object coupling.
+        telemetrySamples_+=static_cast<unsigned>(data.numSamples);
+        if(data.numSamples>0&&telemetrySamples_>=static_cast<unsigned>(processSetup.sampleRate/20)){
+            telemetrySamples_=0;const auto& o=engine_.latest();int note=-1;
+            if(o.voiced&&std::isfinite(o.inputHz)&&o.inputHz>0){
+                const double m=69+12*std::log2(o.inputHz/engine_.config().get(ParameterId::Reference));
+                if(std::isfinite(m)&&m>=0&&m<=127)note=int(std::lround(m));
+            }
+            if(data.outputParameterChanges){
+                int32 index=0,point=0;auto* queue=data.outputParameterChanges->addParameterData(ui::telemetryId,index);
+                if(queue)queue->addPoint(data.numSamples-1,ui::packTelemetry({note,int(std::lround(o.commandCents)),++telemetrySequence_}),point);
+            }
+        }
         if(changed)applied_.write(engine_.config());
         if(restoredState)consumed_.store(rev);
         return kResultOk;
     }
 private:
+    unsigned telemetrySamples_{},telemetrySequence_{};
     EngineCore engine_{};
     ConfigSnapshot pending_{},applied_{};
     std::atomic<std::uint64_t> consumed_{0};
@@ -203,6 +220,7 @@ public:
             auto* value=new RangeParameter(title,id,unit,p.min,p.max,p.initial,p.discrete?static_cast<int32>(p.max-p.min):0,flags);
             parameters.addParameter(value);
         }
+        parameters.addParameter(STR16("Pitch Observation"),nullptr,0,0,ParameterInfo::kIsReadOnly|ParameterInfo::kIsHidden,ui::telemetryId);
         return kResultOk;
     }
     tresult PLUGIN_API setComponentState(IBStream* stream)override{
@@ -210,8 +228,9 @@ public:
         for(auto& p:parameterSchema)setParamNormalized(static_cast<ParamID>(p.id),normalized(p,c.get(p.id)));
         return kResultOk;
     }
-    // Early listening build intentionally uses host generic parameter editor.
-    // No fake native editor or screenshot-based control surface.
+    IPlugView* PLUGIN_API createView(FIDString name)override{
+        return name&&std::strcmp(name,ViewType::kEditor)==0?createNativeEditor(this):nullptr;
+    }
 };
 }
 using namespace Steinberg;
