@@ -1,5 +1,5 @@
 <?xml version='1.0' encoding='UTF-8'?>
-<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="710" viewBox="0 0 1080 710" version="1.1" font-family="Inter">
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="710" viewBox="0 0 1080 710" version="1.1">
   <title>AntiVals — Vocal Pitch Correction</title>
   <defs>
 <linearGradient id="shell" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#302d37"/><stop offset=".42" stop-color="#1c1a24"/><stop offset=".74" stop-color="#14131b"/><stop offset="1" stop-color="#25212b"/></linearGradient>
@@ -23,19 +23,19 @@
     <path d="M16.000 61.000L1064.000 61.000" fill="none" stroke="#443d49" stroke-width="1" opacity="0.55"/>
   </g>
   <g id="header">
-    <text x="22" y="36" font-family="Inter" font-size="17" font-weight="500" fill="#c9c1d5" text-anchor="start" letter-spacing="0">ArSonMiX</text>
-    <text x="152" y="37" font-family="Inter" font-size="24" font-weight="600" fill="#f3eff7" text-anchor="start" letter-spacing="0.2">AntiVals</text>
+    <text x="22" y="36" font-family="Inter,DejaVu Sans,sans-serif" font-size="17" font-weight="500" fill="#c9c1d5" text-anchor="start" letter-spacing="0">ArSonMiX</text>
+    <text x="152" y="37" font-family="Inter,DejaVu Sans,sans-serif" font-size="24" font-weight="600" fill="#f3eff7" text-anchor="start" letter-spacing="0.2">AntiVals</text>
     <path d="M137 18V43" fill="none" stroke="#514959" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
     <rect x="363" y="14" width="240" height="33" rx="16.5" fill="url(#pill)" stroke="#413b49" stroke-width="0.8" opacity="1"/>
-    <text x="475" y="35" font-family="Inter" font-size="13" font-weight="500" fill="#c9c3d1" text-anchor="middle" letter-spacing="0">Natural Vocal</text>
+    <text x="475" y="35" font-family="Inter,DejaVu Sans,sans-serif" font-size="13" font-weight="500" fill="#c9c3d1" text-anchor="middle" letter-spacing="0">Natural Vocal</text>
     <rect x="711" y="14" width="77" height="33" rx="16" fill="#111017" stroke="#393441" stroke-width="1" opacity="1"/>
     <rect x="713" y="16" width="36" height="29" rx="14.5" fill="url(#activepill)" stroke="#9c82be" stroke-width="0.8" opacity="1"/>
-    <text x="731.0" y="34.92" font-family="Inter" font-size="13" font-weight="500" fill="#f1eaff" text-anchor="middle" letter-spacing="0">A</text>
-    <text x="768" y="34.92" font-family="Inter" font-size="13" font-weight="500" fill="#aaa1b5" text-anchor="middle" letter-spacing="0">B</text>
+    <text x="731.0" y="34.92" font-family="Inter,DejaVu Sans,sans-serif" font-size="13" font-weight="500" fill="#f1eaff" text-anchor="middle" letter-spacing="0">A</text>
+    <text x="768" y="34.92" font-family="Inter,DejaVu Sans,sans-serif" font-size="13" font-weight="500" fill="#aaa1b5" text-anchor="middle" letter-spacing="0">B</text>
     <circle cx="885" cy="30" r="3.5" fill="#9ce7df" stroke="none" stroke-width="1" opacity="1"/>
-    <text x="897" y="34.5" font-family="Inter" font-size="11" font-weight="600" fill="#9ce7df" text-anchor="start" letter-spacing="0">ACTIVE</text>
+    <text x="897" y="34.5" font-family="Inter,DejaVu Sans,sans-serif" font-size="11" font-weight="600" fill="#9ce7df" text-anchor="start" letter-spacing="0">ACTIVE</text>
     <rect x="978" y="14" width="83" height="33" rx="16.5" fill="url(#pill)" stroke="#413b49" stroke-width="0.8" opacity="1"/>
-    <text x="1019.5" y="34.92" font-family="Inter" font-size="13" font-weight="500" fill="#c9c3d1" text-anchor="middle" letter-spacing="0">Bypass</text>
+    <text x="1019.5" y="34.92" font-family="Inter,DejaVu Sans,sans-serif" font-size="13" font-weight="500" fill="#c9c3d1" text-anchor="middle" letter-spacing="0">Bypass</text>
     <path d="M579 28 L584 33 L589 28" fill="none" stroke="#bfb5ce" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" id="preset-chevron"/>
     <g id="undo-icon" transform="translate(618 20)">
       <path d="M3 8H11.5A5 5 0 0 1 11.5 18H8 M3 8L8 3 M3 8L8 13" fill="none" stroke="#bfb5ce" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/>
@@ -45,23 +45,23 @@
     </g>
   </g>
   <g id="musical-setup">
-    <text x="22" y="81" font-family="Inter" font-size="10" font-weight="600" fill="#b0a8b9" text-anchor="start" letter-spacing="0.45">VOICE</text>
+    <text x="22" y="81" font-family="Inter,DejaVu Sans,sans-serif" font-size="10" font-weight="600" fill="#b0a8b9" text-anchor="start" letter-spacing="0.45">VOICE</text>
     <rect x="22" y="88" width="207" height="28" rx="7" fill="#17151e" stroke="#423b4b" stroke-width="0.8" opacity="1"/>
-    <text x="33" y="106" font-family="Inter" font-size="13" font-weight="500" fill="#e8e3ef" text-anchor="start" letter-spacing="0">Alto / Tenor</text>
-    <text x="243" y="81" font-family="Inter" font-size="10" font-weight="600" fill="#b0a8b9" text-anchor="start" letter-spacing="0.45">KEY</text>
+    <text x="33" y="106" font-family="Inter,DejaVu Sans,sans-serif" font-size="13" font-weight="500" fill="#e8e3ef" text-anchor="start" letter-spacing="0">Alto / Tenor</text>
+    <text x="243" y="81" font-family="Inter,DejaVu Sans,sans-serif" font-size="10" font-weight="600" fill="#b0a8b9" text-anchor="start" letter-spacing="0.45">KEY</text>
     <rect x="243" y="88" width="107" height="28" rx="7" fill="#17151e" stroke="#423b4b" stroke-width="0.8" opacity="1"/>
-    <text x="254" y="106" font-family="Inter" font-size="13" font-weight="500" fill="#e8e3ef" text-anchor="start" letter-spacing="0">E</text>
-    <text x="364" y="81" font-family="Inter" font-size="10" font-weight="600" fill="#b0a8b9" text-anchor="start" letter-spacing="0.45">SCALE</text>
+    <text x="254" y="106" font-family="Inter,DejaVu Sans,sans-serif" font-size="13" font-weight="500" fill="#e8e3ef" text-anchor="start" letter-spacing="0">E</text>
+    <text x="364" y="81" font-family="Inter,DejaVu Sans,sans-serif" font-size="10" font-weight="600" fill="#b0a8b9" text-anchor="start" letter-spacing="0.45">SCALE</text>
     <rect x="364" y="88" width="148" height="28" rx="7" fill="#17151e" stroke="#423b4b" stroke-width="0.8" opacity="1"/>
-    <text x="375" y="106" font-family="Inter" font-size="13" font-weight="500" fill="#e8e3ef" text-anchor="start" letter-spacing="0">Minor</text>
-    <text x="526" y="81" font-family="Inter" font-size="10" font-weight="600" fill="#b0a8b9" text-anchor="start" letter-spacing="0.45">MODE</text>
+    <text x="375" y="106" font-family="Inter,DejaVu Sans,sans-serif" font-size="13" font-weight="500" fill="#e8e3ef" text-anchor="start" letter-spacing="0">Minor</text>
+    <text x="526" y="81" font-family="Inter,DejaVu Sans,sans-serif" font-size="10" font-weight="600" fill="#b0a8b9" text-anchor="start" letter-spacing="0.45">MODE</text>
     <rect x="526" y="88" width="186" height="28" rx="7" fill="#17151e" stroke="#423b4b" stroke-width="0.8" opacity="1"/>
-    <text x="537" y="106" font-family="Inter" font-size="13" font-weight="500" fill="#dcd5ec" text-anchor="start" letter-spacing="0">Low latency</text>
-    <text x="726" y="81" font-family="Inter" font-size="10" font-weight="600" fill="#b0a8b9" text-anchor="start" letter-spacing="0.45">REFERENCE</text>
+    <text x="537" y="106" font-family="Inter,DejaVu Sans,sans-serif" font-size="13" font-weight="500" fill="#dcd5ec" text-anchor="start" letter-spacing="0">Low latency</text>
+    <text x="726" y="81" font-family="Inter,DejaVu Sans,sans-serif" font-size="10" font-weight="600" fill="#b0a8b9" text-anchor="start" letter-spacing="0.45">REFERENCE</text>
     <rect x="726" y="88" width="139" height="28" rx="7" fill="#17151e" stroke="#423b4b" stroke-width="0.8" opacity="1"/>
-    <text x="737" y="106" font-family="Inter" font-size="13" font-weight="500" fill="#e8e3ef" text-anchor="start" letter-spacing="0">440 Hz</text>
+    <text x="737" y="106" font-family="Inter,DejaVu Sans,sans-serif" font-size="13" font-weight="500" fill="#e8e3ef" text-anchor="start" letter-spacing="0">440 Hz</text>
     <rect x="879" y="88" width="179" height="28" rx="7" fill="#17151e" stroke="#423b4b" stroke-width="0.8" opacity="1"/>
-    <text x="890" y="106" font-family="Inter" font-size="13" font-weight="500" fill="#e8e3ef" text-anchor="start" letter-spacing="0">Advanced</text>
+    <text x="890" y="106" font-family="Inter,DejaVu Sans,sans-serif" font-size="13" font-weight="500" fill="#e8e3ef" text-anchor="start" letter-spacing="0">Advanced</text>
     <path d="M209.5 99.5 L214.0 104.0 L218.5 99.5" fill="none" stroke="#bfb5ce" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" id="setup-chevron-0"/>
     <path d="M330.5 99.5 L335.0 104.0 L339.5 99.5" fill="none" stroke="#bfb5ce" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" id="setup-chevron-1"/>
     <path d="M492.5 99.5 L497.0 104.0 L501.5 99.5" fill="none" stroke="#bfb5ce" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" id="setup-chevron-2"/>
@@ -103,10 +103,10 @@
       <path d="M447.91 194.06 L446.58 197.19 L445.13 200.14 L443.58 202.92 L441.95 205.52 L440.25 207.97 L438.48 210.26 L436.66 212.40 L434.78 214.41 L432.84 216.31 L430.83 218.11 L428.75 219.82 L426.57 221.46 L424.28 223.06 L421.86 224.61 L419.30 226.16 L416.57 227.70 L413.65 229.26 L410.51 230.85 L407.15 232.49 L403.53 234.18 L399.65 235.94 L395.48 237.77 L391.02 239.68 L386.27 241.68 L381.21 243.75 L375.85 245.91 L370.20 248.15 L364.26 250.46 L358.05 252.83 L351.59 255.25 L344.89 257.72 L337.99 260.20 L330.90 262.69 L323.67 265.17 L316.32 267.62 L308.89 270.00 L301.41 272.32 L293.91 274.53 L286.43 276.62 L279.00 278.56 L271.65 280.33 L264.41 281.92 L257.30 283.29 L250.34 284.42 L243.56 285.31 L236.95 285.93 L230.55 286.27 L224.34 286.31 L218.34 286.05 L212.54 285.47 L206.93 284.58 L201.51 283.38 L196.26 281.85 L191.17 280.01 L186.23 277.87 L181.42 275.42 L176.72 272.70 L172.11 269.70 L167.59 266.44 L163.13 262.95 L158.73 259.25 L154.37 255.35 L150.05 251.29 L145.76 247.08 L141.51 242.76 L137.30 238.35 L133.13 233.88 L129.02 229.36 L124.98 224.84 L121.04 220.33 L117.21 215.86 L113.53 211.46 L110.02 207.14 L106.70 202.92 L103.62 198.82 L100.80 194.86 L98.27 191.05 L96.07 187.40 L94.23 183.92 L92.76 180.61 L91.71 177.48 L91.08 174.53 L90.90 171.75 L91.18 169.14 L91.93 166.70 L93.15 164.41 L94.85 162.27 L97.02 160.25 L99.65 158.35 L102.72 156.56 L106.22 154.85 L110.13 153.20 L114.42 151.61 L119.05 150.05 L124.01 148.51 L129.25 146.96 L134.74 145.40 L140.46 143.81 L146.35 142.18 L152.40 140.48 L158.57 138.73 L164.83 136.89 L171.15 134.98 L177.52 132.99 L183.90 130.91 L190.29 128.75 L196.67 126.52 L203.03 124.21 L209.37 121.84 L215.68 119.41 L221.97 116.95 L228.24 114.46 L234.50 111.97 L240.76 109.50 L247.04 107.05 L253.33 104.66 L259.66 102.35 L266.05 100.14 L272.49 98.05 L279.00 96.11 L285.59 94.33 L292.27 92.75 L299.04 91.38 L305.90 90.24 L312.84 89.36 L319.86 88.74 L326.95 88.40 L334.09 88.36 L341.26 88.62 L348.45 89.19 L355.61 90.08 L362.74 91.29 L369.79 92.82 L376.73 94.65 L383.54 96.80 L390.17 99.24 L396.59 101.97 L402.76 104.97 L408.67 108.22 L414.26 111.71 L419.52 115.42 L424.43 119.31 L428.95 123.38 L433.08 127.58 L436.80 131.90 L440.11 136.32 L442.99 140.79 L445.46 145.30 L447.51 149.83 L449.15 154.33 L450.41 158.80 L451.30 163.21 L451.83 167.53 L452.04 171.75 L451.94 175.85 L451.57 179.81 L450.96 183.62 L450.12 187.27 L449.10 190.75 L447.91 194.06Z" fill="none" stroke="url(#wave)" stroke-width="0.64" opacity="0.1747662730103038"/>
       <path d="M439.57 195.75 L438.55 198.67 L437.45 201.42 L436.27 203.99 L435.03 206.40 L433.73 208.65 L432.38 210.77 L430.96 212.76 L429.48 214.64 L427.93 216.43 L426.29 218.14 L424.55 219.80 L422.68 221.42 L420.68 223.02 L418.52 224.62 L416.18 226.23 L413.64 227.89 L410.87 229.59 L407.86 231.35 L404.58 233.19 L401.03 235.11 L397.19 237.12 L393.05 239.24 L388.61 241.45 L383.86 243.76 L378.80 246.17 L373.45 248.68 L367.81 251.27 L361.90 253.93 L355.73 256.65 L349.33 259.42 L342.73 262.22 L335.94 265.03 L329.01 267.83 L321.96 270.59 L314.82 273.30 L307.64 275.93 L300.43 278.45 L293.23 280.83 L286.08 283.06 L279.00 285.11 L272.01 286.96 L265.15 288.58 L258.42 289.94 L251.85 291.04 L245.44 291.86 L239.20 292.37 L233.15 292.57 L227.27 292.44 L221.58 291.99 L216.05 291.20 L210.68 290.07 L205.46 288.60 L200.38 286.80 L195.42 284.68 L190.57 282.25 L185.81 279.52 L181.13 276.50 L176.51 273.22 L171.94 269.69 L167.41 265.94 L162.91 261.99 L158.44 257.87 L154.00 253.60 L149.58 249.21 L145.21 244.74 L140.87 240.20 L136.60 235.63 L132.41 231.05 L128.31 226.50 L124.33 221.99 L120.50 217.54 L116.85 213.19 L113.40 208.95 L110.19 204.84 L107.24 200.88 L104.60 197.07 L102.28 193.43 L100.31 189.97 L98.73 186.68 L97.56 183.58 L96.80 180.66 L96.49 177.92 L96.63 175.35 L97.23 172.94 L98.29 170.68 L99.82 168.57 L101.79 166.58 L104.21 164.69 L107.06 162.91 L110.31 161.19 L113.95 159.54 L117.95 157.92 L122.28 156.32 L126.91 154.72 L131.81 153.10 L136.95 151.45 L142.28 149.75 L147.79 147.98 L153.44 146.15 L159.19 144.22 L165.04 142.21 L170.94 140.10 L176.87 137.88 L182.83 135.57 L188.79 133.16 L194.75 130.66 L200.70 128.07 L206.63 125.41 L212.55 122.68 L218.45 119.91 L224.35 117.11 L230.26 114.30 L236.18 111.50 L242.12 108.74 L248.10 106.03 L254.14 103.41 L260.23 100.89 L266.40 98.50 L272.65 96.27 L279.00 94.22 L285.44 92.37 L291.98 90.76 L298.62 89.39 L305.35 88.29 L312.16 87.48 L319.05 86.96 L325.99 86.76 L332.96 86.89 L339.95 87.34 L346.93 88.14 L353.87 89.27 L360.73 90.73 L367.50 92.53 L374.12 94.65 L380.58 97.08 L386.84 99.82 L392.87 102.83 L398.63 106.12 L404.09 109.65 L409.24 113.40 L414.05 117.35 L418.50 121.47 L422.58 125.73 L426.27 130.12 L429.58 134.59 L432.48 139.13 L435.00 143.70 L437.14 148.28 L438.90 152.84 L440.31 157.35 L441.37 161.79 L442.12 166.14 L442.57 170.38 L442.75 174.49 L442.68 178.45 L442.40 182.26 L441.92 185.90 L441.27 189.36 L440.48 192.65 L439.57 195.75Z" fill="none" stroke="url(#wave)" stroke-width="0.64" opacity="0.14696324540566122"/>
       <path d="M431.03 197.40 L430.35 200.11 L429.61 202.64 L428.81 205.02 L427.96 207.24 L427.05 209.33 L426.07 211.30 L425.03 213.17 L423.91 214.96 L422.70 216.68 L421.37 218.36 L419.91 220.02 L418.31 221.67 L416.53 223.34 L414.57 225.04 L412.39 226.79 L409.97 228.61 L407.31 230.51 L404.37 232.50 L401.16 234.59 L397.64 236.80 L393.83 239.12 L389.71 241.55 L385.27 244.10 L380.54 246.76 L375.51 249.53 L370.19 252.39 L364.60 255.33 L358.76 258.35 L352.70 261.41 L346.43 264.51 L339.98 267.62 L333.38 270.72 L326.67 273.78 L319.87 276.78 L313.02 279.70 L306.15 282.50 L299.28 285.15 L292.45 287.64 L285.68 289.94 L279.00 292.02 L272.42 293.85 L265.97 295.42 L259.65 296.70 L253.48 297.68 L247.47 298.34 L241.61 298.66 L235.91 298.64 L230.36 298.28 L224.96 297.56 L219.69 296.48 L214.56 295.06 L209.53 293.28 L204.61 291.17 L199.77 288.73 L195.00 285.98 L190.30 282.94 L185.64 279.62 L181.01 276.04 L176.41 272.24 L171.84 268.24 L167.28 264.06 L162.75 259.74 L158.24 255.29 L153.77 250.76 L149.34 246.17 L144.97 241.55 L140.68 236.93 L136.49 232.34 L132.43 227.80 L128.51 223.33 L124.78 218.97 L121.25 214.72 L117.97 210.61 L114.95 206.65 L112.23 202.86 L109.84 199.24 L107.79 195.80 L106.13 192.55 L104.86 189.48 L104.01 186.60 L103.59 183.89 L103.60 181.36 L104.06 178.98 L104.97 176.76 L106.31 174.67 L108.09 172.70 L110.29 170.83 L112.90 169.04 L115.89 167.32 L119.25 165.64 L122.94 163.98 L126.94 162.33 L131.22 160.66 L135.74 158.96 L140.48 157.21 L145.41 155.39 L150.50 153.49 L155.71 151.50 L161.02 149.41 L166.41 147.20 L171.85 144.88 L177.33 142.45 L182.82 139.90 L188.33 137.24 L193.83 134.47 L199.33 131.61 L204.82 128.67 L210.30 125.65 L215.79 122.59 L221.28 119.49 L226.79 116.38 L232.33 113.28 L237.91 110.22 L243.53 107.22 L249.23 104.30 L254.99 101.50 L260.85 98.85 L266.80 96.36 L272.85 94.06 L279.00 91.98 L285.26 90.15 L291.62 88.58 L298.09 87.30 L304.64 86.32 L311.26 85.66 L317.95 85.34 L324.67 85.36 L331.41 85.72 L338.14 86.44 L344.84 87.52 L351.46 88.94 L357.99 90.72 L364.39 92.83 L370.64 95.27 L376.68 98.02 L382.51 101.06 L388.09 104.38 L393.39 107.96 L398.39 111.76 L403.07 115.76 L407.42 119.94 L411.41 124.26 L415.05 128.71 L418.33 133.24 L421.24 137.83 L423.79 142.45 L426.00 147.07 L427.86 151.66 L429.40 156.20 L430.63 160.67 L431.58 165.03 L432.26 169.28 L432.70 173.39 L432.93 177.35 L432.96 181.14 L432.82 184.76 L432.54 188.20 L432.14 191.45 L431.63 194.52 L431.03 197.40Z" fill="none" stroke="url(#wave)" stroke-width="0.64" opacity="0.13"/>
-      <text x="279" y="176" font-family="Inter" font-size="68" font-weight="500" fill="#f5efff" text-anchor="middle" letter-spacing="0">E4</text>
-      <text x="279" y="207" font-family="Inter" font-size="20" font-weight="400" fill="#d5bcff" text-anchor="middle" letter-spacing="0">−24 cents</text>
+      <text x="279" y="176" font-family="Inter,DejaVu Sans,sans-serif" font-size="68" font-weight="500" fill="#f5efff" text-anchor="middle" letter-spacing="0">E4</text>
+      <text x="279" y="207" font-family="Inter,DejaVu Sans,sans-serif" font-size="20" font-weight="400" fill="#d5bcff" text-anchor="middle" letter-spacing="0">−24 cents</text>
       <circle cx="244" cy="224.5" r="3" fill="#9ce7df" stroke="none" stroke-width="1" opacity="1"/>
-      <text x="285" y="228" font-family="Inter" font-size="10" font-weight="600" fill="#9ce7df" text-anchor="middle" letter-spacing="0.25">CORRECTED</text>
+      <text x="285" y="228" font-family="Inter,DejaVu Sans,sans-serif" font-size="10" font-weight="600" fill="#9ce7df" text-anchor="middle" letter-spacing="0.25">CORRECTED</text>
     </g>
   </g>
   <g id="speed-dial">
@@ -197,9 +197,9 @@
     <path d="M186.599 342.954L192.807 349.469" fill="none" stroke="#403b49" stroke-width="1.95" opacity="1"/>
     <path d="M189.463 340.058L196.046 346.196" fill="none" stroke="#403b49" stroke-width="1.95" opacity="1"/>
     <circle cx="112.06" cy="361.39" r="2.6" fill="#eee0fd" stroke="none" stroke-width="1" opacity="1"/>
-    <g id="speed-dial-digital-value" transform="translate(122.849 266.120) scale(0.807568)" aria-label="12" data-value="12"><g id="speed-dial-digit-0" transform="translate(0 0)"><path id="speed-dial-digit-0-a" d="M2.3 0 H15.7 L17.3 1.6 L14.7 4 H3.3 L0.7 1.6Z" fill="#3a3542" opacity="0.68"/><path id="speed-dial-digit-0-b" d="M18 2.4 V15.8 L16 18 L14.1 15.9 V5.3Z" fill="#f2edf5" opacity="1"/><path id="speed-dial-digit-0-c" d="M16 19 L18 21.1 V34.6 L14.1 31.7 V21.2Z" fill="#f2edf5" opacity="1"/><path id="speed-dial-digit-0-d" d="M3.3 33 H14.7 L17.3 35.4 L15.7 37 H2.3 L0.7 35.4Z" fill="#3a3542" opacity="0.68"/><path id="speed-dial-digit-0-e" d="M2 19 L3.9 21.2 V31.7 L0 34.6 V21.1Z" fill="#3a3542" opacity="0.68"/><path id="speed-dial-digit-0-f" d="M0 2.4 L3.9 5.3 V15.9 L2 18 L0 15.8Z" fill="#3a3542" opacity="0.68"/><path id="speed-dial-digit-0-g" d="M3.1 16.6 H14.9 L17 18.5 L14.9 20.4 H3.1 L1 18.5Z" fill="#3a3542" opacity="0.68"/></g><g id="speed-dial-digit-1" transform="translate(22 0)"><path id="speed-dial-digit-1-a" d="M2.3 0 H15.7 L17.3 1.6 L14.7 4 H3.3 L0.7 1.6Z" fill="#f2edf5" opacity="1"/><path id="speed-dial-digit-1-b" d="M18 2.4 V15.8 L16 18 L14.1 15.9 V5.3Z" fill="#f2edf5" opacity="1"/><path id="speed-dial-digit-1-c" d="M16 19 L18 21.1 V34.6 L14.1 31.7 V21.2Z" fill="#3a3542" opacity="0.68"/><path id="speed-dial-digit-1-d" d="M3.3 33 H14.7 L17.3 35.4 L15.7 37 H2.3 L0.7 35.4Z" fill="#f2edf5" opacity="1"/><path id="speed-dial-digit-1-e" d="M2 19 L3.9 21.2 V31.7 L0 34.6 V21.1Z" fill="#f2edf5" opacity="1"/><path id="speed-dial-digit-1-f" d="M0 2.4 L3.9 5.3 V15.9 L2 18 L0 15.8Z" fill="#3a3542" opacity="0.68"/><path id="speed-dial-digit-1-g" d="M3.1 16.6 H14.9 L17 18.5 L14.9 20.4 H3.1 L1 18.5Z" fill="#f2edf5" opacity="1"/></g></g>
-    <text x="139" y="311" font-family="Inter" font-size="11" font-weight="500" fill="#b9aecb" text-anchor="middle" letter-spacing="0">ms</text>
-    <text x="139" y="333" font-family="Inter" font-size="14" font-weight="500" fill="#d7cddd" text-anchor="middle" letter-spacing="0">Speed</text>
+    <g id="speed-dial-digital-value" transform="translate(117.000 255.300) scale(1.100000)" aria-label="12" data-value="12"><g id="speed-dial-digit-0" transform="translate(0 0)"><path id="speed-dial-digit-0-a" d="M2.3 0 H15.7 L17.3 1.6 L14.7 4 H3.3 L0.7 1.6Z" fill="#3a3542" opacity="0.68"/><path id="speed-dial-digit-0-b" d="M18 2.4 V15.8 L16 18 L14.1 15.9 V5.3Z" fill="#f2edf5" opacity="1"/><path id="speed-dial-digit-0-c" d="M16 19 L18 21.1 V34.6 L14.1 31.7 V21.2Z" fill="#f2edf5" opacity="1"/><path id="speed-dial-digit-0-d" d="M3.3 33 H14.7 L17.3 35.4 L15.7 37 H2.3 L0.7 35.4Z" fill="#3a3542" opacity="0.68"/><path id="speed-dial-digit-0-e" d="M2 19 L3.9 21.2 V31.7 L0 34.6 V21.1Z" fill="#3a3542" opacity="0.68"/><path id="speed-dial-digit-0-f" d="M0 2.4 L3.9 5.3 V15.9 L2 18 L0 15.8Z" fill="#3a3542" opacity="0.68"/><path id="speed-dial-digit-0-g" d="M3.1 16.6 H14.9 L17 18.5 L14.9 20.4 H3.1 L1 18.5Z" fill="#3a3542" opacity="0.68"/></g><g id="speed-dial-digit-1" transform="translate(22 0)"><path id="speed-dial-digit-1-a" d="M2.3 0 H15.7 L17.3 1.6 L14.7 4 H3.3 L0.7 1.6Z" fill="#f2edf5" opacity="1"/><path id="speed-dial-digit-1-b" d="M18 2.4 V15.8 L16 18 L14.1 15.9 V5.3Z" fill="#f2edf5" opacity="1"/><path id="speed-dial-digit-1-c" d="M16 19 L18 21.1 V34.6 L14.1 31.7 V21.2Z" fill="#3a3542" opacity="0.68"/><path id="speed-dial-digit-1-d" d="M3.3 33 H14.7 L17.3 35.4 L15.7 37 H2.3 L0.7 35.4Z" fill="#f2edf5" opacity="1"/><path id="speed-dial-digit-1-e" d="M2 19 L3.9 21.2 V31.7 L0 34.6 V21.1Z" fill="#f2edf5" opacity="1"/><path id="speed-dial-digit-1-f" d="M0 2.4 L3.9 5.3 V15.9 L2 18 L0 15.8Z" fill="#3a3542" opacity="0.68"/><path id="speed-dial-digit-1-g" d="M3.1 16.6 H14.9 L17 18.5 L14.9 20.4 H3.1 L1 18.5Z" fill="#f2edf5" opacity="1"/></g></g>
+    <text x="139" y="311" font-family="Inter,DejaVu Sans,sans-serif" font-size="11" font-weight="500" fill="#b9aecb" text-anchor="middle" letter-spacing="0">ms</text>
+    <text x="139" y="333" font-family="Inter,DejaVu Sans,sans-serif" font-size="14" font-weight="500" fill="#d7cddd" text-anchor="middle" letter-spacing="0">Speed</text>
   </g>
   <g id="amount-dial">
     <circle cx="941" cy="206" r="65" fill="#101017" stroke="none" stroke-width="1" opacity="1"/>
@@ -272,8 +272,8 @@
     <path d="M970.926 241.529L975.290 247.002" fill="none" stroke="#d69bb5" stroke-width="1.5" opacity="1"/>
     <path d="M973.604 239.228L978.358 244.365" fill="none" stroke="#d79cb3" stroke-width="1.5" opacity="1"/>
     <path d="M976.105 236.736L981.224 241.510" fill="none" stroke="#d89cb1" stroke-width="1.5" opacity="1"/>
-    <g id="amount-dial-digital-value" transform="translate(923.615 185.250) scale(0.560811)" aria-label="100" data-value="100"><g id="amount-dial-digit-0" transform="translate(0 0)"><path id="amount-dial-digit-0-a" d="M2.3 0 H15.7 L17.3 1.6 L14.7 4 H3.3 L0.7 1.6Z" fill="#3a3542" opacity="0.68"/><path id="amount-dial-digit-0-b" d="M18 2.4 V15.8 L16 18 L14.1 15.9 V5.3Z" fill="#f2edf5" opacity="1"/><path id="amount-dial-digit-0-c" d="M16 19 L18 21.1 V34.6 L14.1 31.7 V21.2Z" fill="#f2edf5" opacity="1"/><path id="amount-dial-digit-0-d" d="M3.3 33 H14.7 L17.3 35.4 L15.7 37 H2.3 L0.7 35.4Z" fill="#3a3542" opacity="0.68"/><path id="amount-dial-digit-0-e" d="M2 19 L3.9 21.2 V31.7 L0 34.6 V21.1Z" fill="#3a3542" opacity="0.68"/><path id="amount-dial-digit-0-f" d="M0 2.4 L3.9 5.3 V15.9 L2 18 L0 15.8Z" fill="#3a3542" opacity="0.68"/><path id="amount-dial-digit-0-g" d="M3.1 16.6 H14.9 L17 18.5 L14.9 20.4 H3.1 L1 18.5Z" fill="#3a3542" opacity="0.68"/></g><g id="amount-dial-digit-1" transform="translate(22 0)"><path id="amount-dial-digit-1-a" d="M2.3 0 H15.7 L17.3 1.6 L14.7 4 H3.3 L0.7 1.6Z" fill="#f2edf5" opacity="1"/><path id="amount-dial-digit-1-b" d="M18 2.4 V15.8 L16 18 L14.1 15.9 V5.3Z" fill="#f2edf5" opacity="1"/><path id="amount-dial-digit-1-c" d="M16 19 L18 21.1 V34.6 L14.1 31.7 V21.2Z" fill="#f2edf5" opacity="1"/><path id="amount-dial-digit-1-d" d="M3.3 33 H14.7 L17.3 35.4 L15.7 37 H2.3 L0.7 35.4Z" fill="#f2edf5" opacity="1"/><path id="amount-dial-digit-1-e" d="M2 19 L3.9 21.2 V31.7 L0 34.6 V21.1Z" fill="#f2edf5" opacity="1"/><path id="amount-dial-digit-1-f" d="M0 2.4 L3.9 5.3 V15.9 L2 18 L0 15.8Z" fill="#f2edf5" opacity="1"/><path id="amount-dial-digit-1-g" d="M3.1 16.6 H14.9 L17 18.5 L14.9 20.4 H3.1 L1 18.5Z" fill="#3a3542" opacity="0.68"/></g><g id="amount-dial-digit-2" transform="translate(44 0)"><path id="amount-dial-digit-2-a" d="M2.3 0 H15.7 L17.3 1.6 L14.7 4 H3.3 L0.7 1.6Z" fill="#f2edf5" opacity="1"/><path id="amount-dial-digit-2-b" d="M18 2.4 V15.8 L16 18 L14.1 15.9 V5.3Z" fill="#f2edf5" opacity="1"/><path id="amount-dial-digit-2-c" d="M16 19 L18 21.1 V34.6 L14.1 31.7 V21.2Z" fill="#f2edf5" opacity="1"/><path id="amount-dial-digit-2-d" d="M3.3 33 H14.7 L17.3 35.4 L15.7 37 H2.3 L0.7 35.4Z" fill="#f2edf5" opacity="1"/><path id="amount-dial-digit-2-e" d="M2 19 L3.9 21.2 V31.7 L0 34.6 V21.1Z" fill="#f2edf5" opacity="1"/><path id="amount-dial-digit-2-f" d="M0 2.4 L3.9 5.3 V15.9 L2 18 L0 15.8Z" fill="#f2edf5" opacity="1"/><path id="amount-dial-digit-2-g" d="M3.1 16.6 H14.9 L17 18.5 L14.9 20.4 H3.1 L1 18.5Z" fill="#3a3542" opacity="0.68"/></g></g>
-    <text x="941" y="227" font-family="Inter" font-size="13" font-weight="500" fill="#d7cddd" text-anchor="middle" letter-spacing="0">Amount</text>
+    <g id="amount-dial-digital-value" transform="translate(914.650 174.550) scale(0.850000)" aria-label="100" data-value="100"><g id="amount-dial-digit-0" transform="translate(0 0)"><path id="amount-dial-digit-0-a" d="M2.3 0 H15.7 L17.3 1.6 L14.7 4 H3.3 L0.7 1.6Z" fill="#3a3542" opacity="0.68"/><path id="amount-dial-digit-0-b" d="M18 2.4 V15.8 L16 18 L14.1 15.9 V5.3Z" fill="#f2edf5" opacity="1"/><path id="amount-dial-digit-0-c" d="M16 19 L18 21.1 V34.6 L14.1 31.7 V21.2Z" fill="#f2edf5" opacity="1"/><path id="amount-dial-digit-0-d" d="M3.3 33 H14.7 L17.3 35.4 L15.7 37 H2.3 L0.7 35.4Z" fill="#3a3542" opacity="0.68"/><path id="amount-dial-digit-0-e" d="M2 19 L3.9 21.2 V31.7 L0 34.6 V21.1Z" fill="#3a3542" opacity="0.68"/><path id="amount-dial-digit-0-f" d="M0 2.4 L3.9 5.3 V15.9 L2 18 L0 15.8Z" fill="#3a3542" opacity="0.68"/><path id="amount-dial-digit-0-g" d="M3.1 16.6 H14.9 L17 18.5 L14.9 20.4 H3.1 L1 18.5Z" fill="#3a3542" opacity="0.68"/></g><g id="amount-dial-digit-1" transform="translate(22 0)"><path id="amount-dial-digit-1-a" d="M2.3 0 H15.7 L17.3 1.6 L14.7 4 H3.3 L0.7 1.6Z" fill="#f2edf5" opacity="1"/><path id="amount-dial-digit-1-b" d="M18 2.4 V15.8 L16 18 L14.1 15.9 V5.3Z" fill="#f2edf5" opacity="1"/><path id="amount-dial-digit-1-c" d="M16 19 L18 21.1 V34.6 L14.1 31.7 V21.2Z" fill="#f2edf5" opacity="1"/><path id="amount-dial-digit-1-d" d="M3.3 33 H14.7 L17.3 35.4 L15.7 37 H2.3 L0.7 35.4Z" fill="#f2edf5" opacity="1"/><path id="amount-dial-digit-1-e" d="M2 19 L3.9 21.2 V31.7 L0 34.6 V21.1Z" fill="#f2edf5" opacity="1"/><path id="amount-dial-digit-1-f" d="M0 2.4 L3.9 5.3 V15.9 L2 18 L0 15.8Z" fill="#f2edf5" opacity="1"/><path id="amount-dial-digit-1-g" d="M3.1 16.6 H14.9 L17 18.5 L14.9 20.4 H3.1 L1 18.5Z" fill="#3a3542" opacity="0.68"/></g><g id="amount-dial-digit-2" transform="translate(44 0)"><path id="amount-dial-digit-2-a" d="M2.3 0 H15.7 L17.3 1.6 L14.7 4 H3.3 L0.7 1.6Z" fill="#f2edf5" opacity="1"/><path id="amount-dial-digit-2-b" d="M18 2.4 V15.8 L16 18 L14.1 15.9 V5.3Z" fill="#f2edf5" opacity="1"/><path id="amount-dial-digit-2-c" d="M16 19 L18 21.1 V34.6 L14.1 31.7 V21.2Z" fill="#f2edf5" opacity="1"/><path id="amount-dial-digit-2-d" d="M3.3 33 H14.7 L17.3 35.4 L15.7 37 H2.3 L0.7 35.4Z" fill="#f2edf5" opacity="1"/><path id="amount-dial-digit-2-e" d="M2 19 L3.9 21.2 V31.7 L0 34.6 V21.1Z" fill="#f2edf5" opacity="1"/><path id="amount-dial-digit-2-f" d="M0 2.4 L3.9 5.3 V15.9 L2 18 L0 15.8Z" fill="#f2edf5" opacity="1"/><path id="amount-dial-digit-2-g" d="M3.1 16.6 H14.9 L17 18.5 L14.9 20.4 H3.1 L1 18.5Z" fill="#3a3542" opacity="0.68"/></g></g>
+    <text x="941" y="227" font-family="Inter,DejaVu Sans,sans-serif" font-size="13" font-weight="500" fill="#d7cddd" text-anchor="middle" letter-spacing="0">Amount</text>
   </g>
   <g id="sustain-dial">
     <circle cx="941" cy="368" r="65" fill="#101017" stroke="none" stroke-width="1" opacity="1"/>
@@ -347,21 +347,21 @@
     <path d="M973.604 401.228L978.358 406.365" fill="none" stroke="#403b49" stroke-width="1.5" opacity="1"/>
     <path d="M976.105 398.736L981.224 403.510" fill="none" stroke="#403b49" stroke-width="1.5" opacity="1"/>
     <circle cx="922.13" cy="318.08" r="2" fill="#eee0fd" stroke="none" stroke-width="1" opacity="1"/>
-    <g id="sustain-dial-digital-value" transform="translate(929.784 347.250) scale(0.560811)" aria-label="25" data-value="25"><g id="sustain-dial-digit-0" transform="translate(0 0)"><path id="sustain-dial-digit-0-a" d="M2.3 0 H15.7 L17.3 1.6 L14.7 4 H3.3 L0.7 1.6Z" fill="#f2edf5" opacity="1"/><path id="sustain-dial-digit-0-b" d="M18 2.4 V15.8 L16 18 L14.1 15.9 V5.3Z" fill="#f2edf5" opacity="1"/><path id="sustain-dial-digit-0-c" d="M16 19 L18 21.1 V34.6 L14.1 31.7 V21.2Z" fill="#3a3542" opacity="0.68"/><path id="sustain-dial-digit-0-d" d="M3.3 33 H14.7 L17.3 35.4 L15.7 37 H2.3 L0.7 35.4Z" fill="#f2edf5" opacity="1"/><path id="sustain-dial-digit-0-e" d="M2 19 L3.9 21.2 V31.7 L0 34.6 V21.1Z" fill="#f2edf5" opacity="1"/><path id="sustain-dial-digit-0-f" d="M0 2.4 L3.9 5.3 V15.9 L2 18 L0 15.8Z" fill="#3a3542" opacity="0.68"/><path id="sustain-dial-digit-0-g" d="M3.1 16.6 H14.9 L17 18.5 L14.9 20.4 H3.1 L1 18.5Z" fill="#f2edf5" opacity="1"/></g><g id="sustain-dial-digit-1" transform="translate(22 0)"><path id="sustain-dial-digit-1-a" d="M2.3 0 H15.7 L17.3 1.6 L14.7 4 H3.3 L0.7 1.6Z" fill="#f2edf5" opacity="1"/><path id="sustain-dial-digit-1-b" d="M18 2.4 V15.8 L16 18 L14.1 15.9 V5.3Z" fill="#3a3542" opacity="0.68"/><path id="sustain-dial-digit-1-c" d="M16 19 L18 21.1 V34.6 L14.1 31.7 V21.2Z" fill="#f2edf5" opacity="1"/><path id="sustain-dial-digit-1-d" d="M3.3 33 H14.7 L17.3 35.4 L15.7 37 H2.3 L0.7 35.4Z" fill="#f2edf5" opacity="1"/><path id="sustain-dial-digit-1-e" d="M2 19 L3.9 21.2 V31.7 L0 34.6 V21.1Z" fill="#3a3542" opacity="0.68"/><path id="sustain-dial-digit-1-f" d="M0 2.4 L3.9 5.3 V15.9 L2 18 L0 15.8Z" fill="#f2edf5" opacity="1"/><path id="sustain-dial-digit-1-g" d="M3.1 16.6 H14.9 L17 18.5 L14.9 20.4 H3.1 L1 18.5Z" fill="#f2edf5" opacity="1"/></g></g>
-    <text x="941" y="389" font-family="Inter" font-size="13" font-weight="500" fill="#d7cddd" text-anchor="middle" letter-spacing="0">Sustain</text>
+    <g id="sustain-dial-digital-value" transform="translate(924.000 336.550) scale(0.850000)" aria-label="25" data-value="25"><g id="sustain-dial-digit-0" transform="translate(0 0)"><path id="sustain-dial-digit-0-a" d="M2.3 0 H15.7 L17.3 1.6 L14.7 4 H3.3 L0.7 1.6Z" fill="#f2edf5" opacity="1"/><path id="sustain-dial-digit-0-b" d="M18 2.4 V15.8 L16 18 L14.1 15.9 V5.3Z" fill="#f2edf5" opacity="1"/><path id="sustain-dial-digit-0-c" d="M16 19 L18 21.1 V34.6 L14.1 31.7 V21.2Z" fill="#3a3542" opacity="0.68"/><path id="sustain-dial-digit-0-d" d="M3.3 33 H14.7 L17.3 35.4 L15.7 37 H2.3 L0.7 35.4Z" fill="#f2edf5" opacity="1"/><path id="sustain-dial-digit-0-e" d="M2 19 L3.9 21.2 V31.7 L0 34.6 V21.1Z" fill="#f2edf5" opacity="1"/><path id="sustain-dial-digit-0-f" d="M0 2.4 L3.9 5.3 V15.9 L2 18 L0 15.8Z" fill="#3a3542" opacity="0.68"/><path id="sustain-dial-digit-0-g" d="M3.1 16.6 H14.9 L17 18.5 L14.9 20.4 H3.1 L1 18.5Z" fill="#f2edf5" opacity="1"/></g><g id="sustain-dial-digit-1" transform="translate(22 0)"><path id="sustain-dial-digit-1-a" d="M2.3 0 H15.7 L17.3 1.6 L14.7 4 H3.3 L0.7 1.6Z" fill="#f2edf5" opacity="1"/><path id="sustain-dial-digit-1-b" d="M18 2.4 V15.8 L16 18 L14.1 15.9 V5.3Z" fill="#3a3542" opacity="0.68"/><path id="sustain-dial-digit-1-c" d="M16 19 L18 21.1 V34.6 L14.1 31.7 V21.2Z" fill="#f2edf5" opacity="1"/><path id="sustain-dial-digit-1-d" d="M3.3 33 H14.7 L17.3 35.4 L15.7 37 H2.3 L0.7 35.4Z" fill="#f2edf5" opacity="1"/><path id="sustain-dial-digit-1-e" d="M2 19 L3.9 21.2 V31.7 L0 34.6 V21.1Z" fill="#3a3542" opacity="0.68"/><path id="sustain-dial-digit-1-f" d="M0 2.4 L3.9 5.3 V15.9 L2 18 L0 15.8Z" fill="#f2edf5" opacity="1"/><path id="sustain-dial-digit-1-g" d="M3.1 16.6 H14.9 L17 18.5 L14.9 20.4 H3.1 L1 18.5Z" fill="#f2edf5" opacity="1"/></g></g>
+    <text x="941" y="389" font-family="Inter,DejaVu Sans,sans-serif" font-size="13" font-weight="500" fill="#d7cddd" text-anchor="middle" letter-spacing="0">Sustain</text>
   </g>
   <g id="mode-and-heatmap">
     <path d="M18.000 479.000L1062.000 479.000" fill="none" stroke="#0d0d13" stroke-width="1" opacity="1"/>
     <path d="M18.000 480.000L1062.000 480.000" fill="none" stroke="#494050" stroke-width="1" opacity="0.5"/>
-    <text x="22" y="495" font-family="Inter" font-size="10" font-weight="500" fill="#b0a6ba" text-anchor="start" letter-spacing="0">NOTE STABILIZER</text>
+    <text x="22" y="495" font-family="Inter,DejaVu Sans,sans-serif" font-size="10" font-weight="500" fill="#b0a6ba" text-anchor="start" letter-spacing="0">NOTE STABILIZER</text>
     <rect x="22" y="504" width="284" height="30" rx="15" fill="#100f16" stroke="#433b4a" stroke-width="0.8" opacity="1"/>
-    <text x="59" y="523.08" font-family="Inter" font-size="12" font-weight="500" fill="#bdb5c8" text-anchor="middle" letter-spacing="0">Off</text>
+    <text x="59" y="523.08" font-family="Inter,DejaVu Sans,sans-serif" font-size="12" font-weight="500" fill="#bdb5c8" text-anchor="middle" letter-spacing="0">Off</text>
     <rect x="94" y="506" width="70" height="26" rx="13.0" fill="url(#activepill)" stroke="#9c82be" stroke-width="0.8" opacity="1"/>
-    <text x="129.0" y="523.08" font-family="Inter" font-size="12" font-weight="500" fill="#f1eaff" text-anchor="middle" letter-spacing="0">Short</text>
-    <text x="199" y="523.08" font-family="Inter" font-size="12" font-weight="500" fill="#bdb5c8" text-anchor="middle" letter-spacing="0">Mid</text>
-    <text x="269" y="523.08" font-family="Inter" font-size="12" font-weight="500" fill="#bdb5c8" text-anchor="middle" letter-spacing="0">Long</text>
-    <text x="352" y="509" font-family="Inter" font-size="10" font-weight="600" fill="#ada5b7" text-anchor="end" letter-spacing="0">IN</text>
-    <text x="352" y="529" font-family="Inter" font-size="10" font-weight="600" fill="#ada5b7" text-anchor="end" letter-spacing="0">OUT</text>
+    <text x="129.0" y="523.08" font-family="Inter,DejaVu Sans,sans-serif" font-size="12" font-weight="500" fill="#f1eaff" text-anchor="middle" letter-spacing="0">Short</text>
+    <text x="199" y="523.08" font-family="Inter,DejaVu Sans,sans-serif" font-size="12" font-weight="500" fill="#bdb5c8" text-anchor="middle" letter-spacing="0">Mid</text>
+    <text x="269" y="523.08" font-family="Inter,DejaVu Sans,sans-serif" font-size="12" font-weight="500" fill="#bdb5c8" text-anchor="middle" letter-spacing="0">Long</text>
+    <text x="352" y="509" font-family="Inter,DejaVu Sans,sans-serif" font-size="10" font-weight="600" fill="#ada5b7" text-anchor="end" letter-spacing="0">IN</text>
+    <text x="352" y="529" font-family="Inter,DejaVu Sans,sans-serif" font-size="10" font-weight="600" fill="#ada5b7" text-anchor="end" letter-spacing="0">OUT</text>
     <rect x="363" y="495" width="613" height="39" rx="3" fill="#100f18" stroke="#3a3344" stroke-width="0.7" opacity="1"/>
     <rect x="365.0" y="497" width="2.65" height="16" rx="0" fill="#d6a7ef" stroke="none" stroke-width="1" opacity="0.126"/>
     <rect x="368.015" y="497" width="2.65" height="16" rx="0" fill="#b3a0ff" stroke="none" stroke-width="1" opacity="0.19"/>
@@ -770,81 +770,81 @@
     <path d="M364.000 514.000L975.000 514.000" fill="none" stroke="#252030" stroke-width="1" opacity="1"/>
   </g>
   <g id="scale-editor">
-    <text x="22" y="554" font-family="Inter" font-size="12" font-weight="500" fill="#c9c1d4" text-anchor="start" letter-spacing="0">Scale</text>
+    <text x="22" y="554" font-family="Inter,DejaVu Sans,sans-serif" font-size="12" font-weight="500" fill="#c9c1d4" text-anchor="start" letter-spacing="0">Scale</text>
     <rect x="661" y="546" width="8" height="8" rx="2" fill="#a6eee4"/>
-    <text x="674" y="554" font-family="Inter" font-size="11" fill="#c3bbce">Detected</text>
+    <text x="674" y="554" font-family="Inter,DejaVu Sans,sans-serif" font-size="11" fill="#c3bbce">Detected</text>
     <rect x="781" y="546" width="8" height="8" rx="2" fill="#a98cf3"/>
-    <text x="794" y="554" font-family="Inter" font-size="11" font-weight="400" fill="#c3bbce" text-anchor="start" letter-spacing="0">In scale</text>
+    <text x="794" y="554" font-family="Inter,DejaVu Sans,sans-serif" font-size="11" font-weight="400" fill="#c3bbce" text-anchor="start" letter-spacing="0">In scale</text>
     <rect x="884" y="546" width="8" height="8" rx="2" fill="#78717f"/>
-    <text x="897" y="554" font-family="Inter" font-size="11" font-weight="400" fill="#c3bbce" text-anchor="start" letter-spacing="0">Excluded</text>
-    <text x="1058" y="554" font-family="Inter" font-size="11" font-weight="500" fill="#aaa0b3" text-anchor="end" letter-spacing="0">Reset</text>
+    <text x="897" y="554" font-family="Inter,DejaVu Sans,sans-serif" font-size="11" font-weight="400" fill="#c3bbce" text-anchor="start" letter-spacing="0">Excluded</text>
+    <text x="1058" y="554" font-family="Inter,DejaVu Sans,sans-serif" font-size="11" font-weight="500" fill="#aaa0b3" text-anchor="end" letter-spacing="0">Reset</text>
     <g id="white-C">
       <rect x="23" y="570" width="122" height="112" rx="3" fill="url(#key-enabled-v4)" stroke="#8e7db3" stroke-width="0.75" opacity="1"/>
       <path d="M28.000 677.000L140.000 677.000" fill="none" stroke="#d8c5ff" stroke-width="2" opacity="1"/>
-      <text x="84.0" y="667" font-family="Inter" font-size="15" font-weight="600" fill="#292239" text-anchor="middle" letter-spacing="0">C</text>
+      <text x="84.0" y="667" font-family="Inter,DejaVu Sans,sans-serif" font-size="15" font-weight="600" fill="#292239" text-anchor="middle" letter-spacing="0">C</text>
     </g>
     <g id="white-D">
       <rect x="147" y="570" width="122" height="112" rx="3" fill="url(#key-enabled-v4)" stroke="#8e7db3" stroke-width="0.75" opacity="1"/>
       <path d="M152.000 677.000L264.000 677.000" fill="none" stroke="#d8c5ff" stroke-width="2" opacity="1"/>
-      <text x="208.0" y="667" font-family="Inter" font-size="15" font-weight="600" fill="#292239" text-anchor="middle" letter-spacing="0">D</text>
+      <text x="208.0" y="667" font-family="Inter,DejaVu Sans,sans-serif" font-size="15" font-weight="600" fill="#292239" text-anchor="middle" letter-spacing="0">D</text>
     </g>
     <g id="white-E">
       <rect x="271" y="570" width="122" height="112" rx="3" fill="url(#key-detected-v4)" stroke="#b8fff4" stroke-width="1.1" opacity="1"/>
       <rect x="275.0" y="574.0" width="114.0" height="103" rx="2" fill="none" stroke="#e0fff9" stroke-width="1.1" opacity="0.82"/>
       <path d="M276.000 677.000L388.000 677.000" fill="none" stroke="#c7fff6" stroke-width="3" opacity="1"/>
-      <text x="332.0" y="667" font-family="Inter" font-size="15" font-weight="600" fill="#153e41" text-anchor="middle" letter-spacing="0">E</text>
+      <text x="332.0" y="667" font-family="Inter,DejaVu Sans,sans-serif" font-size="15" font-weight="600" fill="#153e41" text-anchor="middle" letter-spacing="0">E</text>
     </g>
     <g id="white-F">
       <rect x="395" y="570" width="122" height="112" rx="3" fill="url(#key-excluded-v4)" stroke="#37333f" stroke-width="0.75" opacity="1"/>
       <path d="M400.000 677.000L512.000 677.000" fill="none" stroke="#777181" stroke-width="1" opacity="1"/>
-      <text x="456.0" y="667" font-family="Inter" font-size="15" font-weight="600" fill="#373440" text-anchor="middle" letter-spacing="0">F</text>
+      <text x="456.0" y="667" font-family="Inter,DejaVu Sans,sans-serif" font-size="15" font-weight="600" fill="#373440" text-anchor="middle" letter-spacing="0">F</text>
     </g>
     <g id="white-G">
       <rect x="519" y="570" width="122" height="112" rx="3" fill="url(#key-enabled-v4)" stroke="#8e7db3" stroke-width="0.75" opacity="1"/>
       <path d="M524.000 677.000L636.000 677.000" fill="none" stroke="#d8c5ff" stroke-width="2" opacity="1"/>
-      <text x="580.0" y="667" font-family="Inter" font-size="15" font-weight="600" fill="#292239" text-anchor="middle" letter-spacing="0">G</text>
+      <text x="580.0" y="667" font-family="Inter,DejaVu Sans,sans-serif" font-size="15" font-weight="600" fill="#292239" text-anchor="middle" letter-spacing="0">G</text>
     </g>
     <g id="white-A">
       <rect x="643" y="570" width="122" height="112" rx="3" fill="url(#key-enabled-v4)" stroke="#8e7db3" stroke-width="0.75" opacity="1"/>
       <path d="M648.000 677.000L760.000 677.000" fill="none" stroke="#d8c5ff" stroke-width="2" opacity="1"/>
-      <text x="704.0" y="667" font-family="Inter" font-size="15" font-weight="600" fill="#292239" text-anchor="middle" letter-spacing="0">A</text>
+      <text x="704.0" y="667" font-family="Inter,DejaVu Sans,sans-serif" font-size="15" font-weight="600" fill="#292239" text-anchor="middle" letter-spacing="0">A</text>
     </g>
     <g id="white-B">
       <rect x="767" y="570" width="122" height="112" rx="3" fill="url(#key-enabled-v4)" stroke="#8e7db3" stroke-width="0.75" opacity="1"/>
       <path d="M772.000 677.000L884.000 677.000" fill="none" stroke="#d8c5ff" stroke-width="2" opacity="1"/>
-      <text x="828.0" y="667" font-family="Inter" font-size="15" font-weight="600" fill="#292239" text-anchor="middle" letter-spacing="0">B</text>
+      <text x="828.0" y="667" font-family="Inter,DejaVu Sans,sans-serif" font-size="15" font-weight="600" fill="#292239" text-anchor="middle" letter-spacing="0">B</text>
     </g>
     <g id="black-1">
       <path d="M111.0 570H181.0V629Q181.0 638 172.0 638H120.0Q111.0 638 111.0 629Z" fill="#100e16" stroke="#13111a" stroke-width="1" opacity="1"/>
       <rect x="115.0" y="570" width="62" height="62" rx="4" fill="url(#ebony)" stroke="#655d72" stroke-width="0.7" opacity="1"/>
-      <text x="146.0" y="607" font-family="Inter" font-size="12" font-weight="500" fill="#c0b8ca" text-anchor="middle" letter-spacing="0">C♯</text>
+      <text x="146.0" y="607" font-family="Inter,DejaVu Sans,sans-serif" font-size="12" font-weight="500" fill="#c0b8ca" text-anchor="middle" letter-spacing="0">C♯</text>
     </g>
     <g id="black-2">
       <path d="M235.0 570H305.0V629Q305.0 638 296.0 638H244.0Q235.0 638 235.0 629Z" fill="#100e16" stroke="#13111a" stroke-width="1" opacity="1"/>
       <rect x="239.0" y="570" width="62" height="62" rx="4" fill="url(#ebony)" stroke="#655d72" stroke-width="0.7" opacity="1"/>
-      <text x="270.0" y="607" font-family="Inter" font-size="12" font-weight="500" fill="#c0b8ca" text-anchor="middle" letter-spacing="0">D♯</text>
+      <text x="270.0" y="607" font-family="Inter,DejaVu Sans,sans-serif" font-size="12" font-weight="500" fill="#c0b8ca" text-anchor="middle" letter-spacing="0">D♯</text>
     </g>
     <g id="black-4">
       <path d="M483.0 570H553.0V629Q553.0 638 544.0 638H492.0Q483.0 638 483.0 629Z" fill="#100e16" stroke="#13111a" stroke-width="1" opacity="1"/>
       <rect x="487.0" y="570" width="62" height="62" rx="4" fill="url(#black-enabled-v4)" stroke="#ccafff" stroke-width="1.2" opacity="1"/>
-      <text x="518.0" y="607" font-family="Inter" font-size="12" font-weight="600" fill="#fff1ff" text-anchor="middle" letter-spacing="0">F♯</text>
+      <text x="518.0" y="607" font-family="Inter,DejaVu Sans,sans-serif" font-size="12" font-weight="600" fill="#fff1ff" text-anchor="middle" letter-spacing="0">F♯</text>
       <path d="M493.000 626.000L543.000 626.000" fill="none" stroke="#e0c9ff" stroke-width="2.5" opacity="1"/>
     </g>
     <g id="black-5">
       <path d="M607.0 570H677.0V629Q677.0 638 668.0 638H616.0Q607.0 638 607.0 629Z" fill="#100e16" stroke="#13111a" stroke-width="1" opacity="1"/>
       <rect x="611.0" y="570" width="62" height="62" rx="4" fill="url(#ebony)" stroke="#655d72" stroke-width="0.7" opacity="1"/>
-      <text x="642.0" y="607" font-family="Inter" font-size="12" font-weight="500" fill="#c0b8ca" text-anchor="middle" letter-spacing="0">G♯</text>
+      <text x="642.0" y="607" font-family="Inter,DejaVu Sans,sans-serif" font-size="12" font-weight="500" fill="#c0b8ca" text-anchor="middle" letter-spacing="0">G♯</text>
     </g>
     <g id="black-6">
       <path d="M731.0 570H801.0V629Q801.0 638 792.0 638H740.0Q731.0 638 731.0 629Z" fill="#100e16" stroke="#13111a" stroke-width="1" opacity="1"/>
       <rect x="735.0" y="570" width="62" height="62" rx="4" fill="url(#ebony)" stroke="#655d72" stroke-width="0.7" opacity="1"/>
-      <text x="766.0" y="607" font-family="Inter" font-size="12" font-weight="500" fill="#c0b8ca" text-anchor="middle" letter-spacing="0">A♯</text>
+      <text x="766.0" y="607" font-family="Inter,DejaVu Sans,sans-serif" font-size="12" font-weight="500" fill="#c0b8ca" text-anchor="middle" letter-spacing="0">A♯</text>
     </g>
     <rect x="906" y="570" width="152" height="112" rx="7" fill="#201d28" stroke="#443b4c" stroke-width="0.8" opacity="1"/>
-    <text x="982" y="586" font-family="Inter" font-size="10" font-weight="500" fill="#b0a5bc" text-anchor="middle" letter-spacing="0">ROOT NOTE</text>
-    <text x="982" y="625" font-family="Inter" font-size="34" font-weight="500" fill="#d2b8ff" text-anchor="middle" letter-spacing="0">E</text>
+    <text x="982" y="586" font-family="Inter,DejaVu Sans,sans-serif" font-size="10" font-weight="500" fill="#b0a5bc" text-anchor="middle" letter-spacing="0">ROOT NOTE</text>
+    <text x="982" y="625" font-family="Inter,DejaVu Sans,sans-serif" font-size="34" font-weight="500" fill="#d2b8ff" text-anchor="middle" letter-spacing="0">E</text>
     <rect x="923" y="640" width="118" height="27" rx="13.5" fill="url(#pill)" stroke="#413b49" stroke-width="0.8" opacity="1"/>
-    <text x="989" y="658" font-family="Inter" font-size="12" font-weight="500" fill="#c9c3d1" text-anchor="middle" letter-spacing="0">Audition</text>
+    <text x="989" y="658" font-family="Inter,DejaVu Sans,sans-serif" font-size="12" font-weight="500" fill="#c9c3d1" text-anchor="middle" letter-spacing="0">Audition</text>
     <path d="M943 649 L943 658 L950 653.5 Z" fill="#c9bfd9"/>
   </g>
 </svg>
