@@ -1,4 +1,5 @@
 #pragma once
+#include "pitch_types.hpp"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -9,12 +10,6 @@
 #include <type_traits>
 
 namespace antivals {
-struct PitchEstimate {
-    double hz{};
-    double periodicity{};
-    bool voiced{};
-};
-struct Candidates { PitchEstimate yin, nsdf; };
 
 // Experimental frame baseline, not a streaming detector. One owner per instance.
 // Fixed work/storage; input is already anti-aliased at the analysis sample rate.
