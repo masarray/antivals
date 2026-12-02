@@ -28,6 +28,7 @@ int main(){
         double error=std::abs(1200*std::log2(pitch(mid,rate,hz*ratio)/(hz*ratio)));
         double db=std::abs(20*std::log10(rms(mid)/rms(std::span<const float>(x).subspan(rate/6,rate/10))));
         maxError=std::max(maxError,error);maxRms=std::max(maxRms,db);
+        if(r.faults()||loud.faults())std::cerr<<"rate="<<rate<<" hz="<<hz<<" ratio="<<ratio<<" faults="<<r.faults()<<" loud_faults="<<loud.faults()<<'\n';
         check(r.faults()==0&&loud.faults()==0,"history bounds");++cases;
     }
     std::cout<<"renderer_cases="<<cases<<" max_pitch_cents_integer_lag="<<maxError<<" max_rms_delta_db="<<maxRms<<" gain_delta="<<maxGain<<'\n';

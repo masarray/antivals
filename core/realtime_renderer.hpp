@@ -47,7 +47,8 @@ public:
         const auto desired=forceDry?0:control_[n&mask];
         // No wet data across a newly voiced generation. At seams use a 3ms ramp.
         if(active_&&desired&&desired!=left_.generation){active_=false;mix_=0;}
-        if(!active_&&desired){
+        // Prime enough source history before any two-grain interpolation.
+        if(!active_&&desired&&n>=static_cast<std::uint64_t>(std::ceil(rate_/70))){
             active_=makeGrain(double(n),desired,left_)&&makeGrain(left_.center+left_.period/left_.ratio,desired,right_);
         }
         if(active_&&double(n)>=right_.center){
