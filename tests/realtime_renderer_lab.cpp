@@ -33,6 +33,27 @@ int main(){
     }
     std::cout<<"renderer_cases="<<cases<<" max_pitch_cents_integer_lag="<<maxError<<" max_rms_delta_db="<<maxRms<<" gain_delta="<<maxGain<<'\n';
     check(maxError<40,"experimental pitch");check(maxRms<3,"experimental RMS");check(maxGain<1e-6,"gain linear");
+    // A smooth input with deliberately interrupted analysis/voicing generations.
+    // At every actual forced wet-loss seam the first output equals last emitted
+    // sample; peak and gain invariance are retained even at +12 dB relative gain.
+    unsigned seamCount=0;double maxEntryDelta=0,maxSeamGain=0,maxSeamPeak=0;
+    for(int rate:{44100,48000,96000}){
+        check(r.prepare(rate)&&loud.prepare(rate),"seam prepare");
+        float last=0;const int period=rate/7;const double hz=220;
+        for(int i=0;i<rate*2;++i){
+            float x=static_cast<float>(.8*std::sin(2*std::numbers::pi*hz*i/rate));
+            bool v=i%period<period*3/4;const double ratio=(i/period)%2?.84:1.19;
+            const auto before=r.bridgedSeams();float y=r.push(x,hz,ratio,v),z=loud.push(4*x,hz,ratio,v);
+            check(std::isfinite(y)&&std::isfinite(z),"finite seams");
+            if(r.bridgedSeams()!=before){++seamCount;maxEntryDelta=std::max(maxEntryDelta,std::abs(double(y)-last));}
+            maxSeamGain=std::max(maxSeamGain,std::abs(double(z)-4*double(y)));
+            maxSeamPeak=std::max(maxSeamPeak,std::abs(double(z)));last=y;
+        }
+        check(r.faults()==0&&loud.faults()==0,"seam history");
+    }
+    std::cout<<"bridged_seams="<<seamCount<<" entry_delta="<<maxEntryDelta<<" gain_delta="<<maxSeamGain<<" peak="<<maxSeamPeak<<'\n';
+    check(seamCount>0&&maxEntryDelta==0,"loss seam continuity");
+    check(maxSeamPeak<=3.200001&&maxSeamGain<1e-6,"seam convex peak and gain");
     EngineCore e,f;check(e.prepare(48000)&&f.prepare(48000),"engine prepare");
     std::vector<float> x(48000),a,b;
     for(std::size_t i=0;i<x.size();++i)x[i]=static_cast<float>(.7*std::sin(2*std::numbers::pi*225*i/48000));

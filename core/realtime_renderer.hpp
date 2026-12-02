@@ -17,12 +17,13 @@ public:
     }
     void reset() noexcept {
         samples_.fill(0);control_.fill(0);clock_=0;epochCount_=0;phase_=0;generation_=0;
-        lastVoiced_=false;active_=false;mix_=0;actualRatio_=1;left_={};right_={};faults_=0;
+        lastVoiced_=false;active_=false;mix_=0;actualRatio_=1;left_={};right_={};faults_=0;bridgeCount_=0;bridgeRemaining_=0;bridgeStart_=lastOutput_=0;hadWet_=false;
     }
     [[nodiscard]] unsigned latency()const noexcept{return delay_;}
     [[nodiscard]] double mix()const noexcept{return mix_;}
     [[nodiscard]] double ratio()const noexcept{return actualRatio_;}
     [[nodiscard]] std::uint64_t faults()const noexcept{return faults_;}
+    [[nodiscard]] std::uint64_t bridgedSeams()const noexcept{return bridgeCount_;}
     float push(float input,double hz,double ratio,bool voiced,bool forceDry=false) noexcept {
         if(!std::isfinite(input)||std::abs(input)>1e6f){input=0;++faults_;voiced=false;}
         if(!ready_)return input;
@@ -45,8 +46,9 @@ public:
         const auto n=t-delay_;
         const float dry=samples_[n&mask];
         const auto desired=forceDry?0:control_[n&mask];
+        if(bridgeRemaining_)return bridge(dry);
         // No wet data across a newly voiced generation. At seams use a 3ms ramp.
-        if(active_&&desired&&desired!=left_.generation){active_=false;mix_=0;}
+        if(active_&&desired&&desired!=left_.generation)return fallback(dry);
         // Prime enough source history before any two-grain interpolation.
         if(!active_&&desired&&n>=static_cast<std::uint64_t>(std::ceil(rate_/70))){
             active_=makeGrain(double(n),desired,left_)&&makeGrain(left_.center+left_.period/left_.ratio,desired,right_);
@@ -61,18 +63,38 @@ public:
         const double target=wetAvailable&&desired==left_.generation?1:0;
         const double step=1/(.003*rate_);
         mix_+=std::clamp(target-mix_,-step,step);
-        if(!wetAvailable){mix_=0;active_=false;actualRatio_=1;return dry;}
-        if(mix_<=0){active_=false;actualRatio_=1;return dry;}
+        if(!wetAvailable)return fallback(dry);
+        if(mix_<=0){active_=false;actualRatio_=1;hadWet_=false;lastOutput_=dry;return dry;}
         const double u=(double(n)-left_.center)/(right_.center-left_.center);
         const double w=.5-.5*std::cos(std::numbers::pi*u);
         double a=0,b=0;
         if(!read(left_.source+double(n)-left_.center,t,a)||!read(right_.source+double(n)-right_.center,t,b)){
-            ++faults_;active_=false;mix_=0;actualRatio_=1;return dry;
+            ++faults_;return fallback(dry);
         }
         actualRatio_=left_.ratio;
-        return static_cast<float>(double(dry)+mix_*(a+(b-a)*w-double(dry)));
+        hadWet_=true;
+        lastOutput_=static_cast<float>(double(dry)+mix_*(a+(b-a)*w-double(dry)));
+        return lastOutput_;
     }
 private:
+    // Only when a wet grain is suddenly lost, bridge last emitted sample to
+    // aligned dry. Convex interpolation cannot create a new amplitude overshoot.
+    // Do not retrigger on ordinary dry; new wet waits until bridge is finished.
+    float fallback(float dry)noexcept{
+        active_=false;mix_=0;actualRatio_=1;
+        if(hadWet_){
+            bridgeStart_=lastOutput_;bridgeLength_=std::max(2u,static_cast<unsigned>(std::ceil(.0015*rate_)));
+            bridgeRemaining_=bridgeLength_;++bridgeCount_;hadWet_=false;
+            return bridge(dry);
+        }
+        return lastOutput_=dry;
+    }
+    float bridge(float dry)noexcept{
+        const double u=double(bridgeRemaining_-1)/double(bridgeLength_-1);
+        const double w=u*u*(3-2*u);
+        --bridgeRemaining_;
+        return lastOutput_=static_cast<float>(w*bridgeStart_+(1-w)*dry);
+    }
     struct Epoch {double source{},period{},ratio{1};std::uint64_t generation{};};
     struct Grain {double center{},source{},period{},ratio{1};std::uint64_t generation{};};
     static constexpr unsigned capacity=8192,mask=capacity-1,epochCapacity=128;
@@ -102,6 +124,7 @@ private:
     std::array<Epoch,epochCapacity> epochs_{};
     Grain left_{},right_{};double rate_{},phase_{},mix_{},actualRatio_{1};
     std::uint64_t clock_{},epochCount_{},generation_{},faults_{};
-    unsigned delay_{};bool ready_{},lastVoiced_{},active_{};
+    unsigned delay_{},bridgeLength_{},bridgeRemaining_{};bool ready_{},lastVoiced_{},active_{},hadWet_{};
+    float bridgeStart_{},lastOutput_{};std::uint64_t bridgeCount_{};
 };
 }

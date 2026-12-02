@@ -21,6 +21,12 @@ jobs:
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build --config Release --parallel 2
       - run: ctest --test-dir build -C Release --timeout 60 --output-on-failure -V
+      - name: Core deadline benchmark (shared runner, not hardware qualification)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          & build/Release/engine_perf.exe | Tee-Object -FilePath build/Release/engine-perf.csv
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Windows diagnostic manifest
         if: runner.os == 'Windows'
         shell: pwsh
@@ -35,6 +41,7 @@ jobs:
           path: |
             build/Release/*.exe
             build/Release/revision.txt
+            build/Release/engine-perf.csv
             build/Release/sha256.txt
           retention-days: 14
           if-no-files-found: error
@@ -94,7 +101,7 @@ jobs:
         shell: pwsh
         run: cmake -S plugin -B build-plugin -A x64 "-DANTIVALS_VST3_SDK=$PWD/sdk"
       - name: Build audition and SDK validator
-        run: cmake --build build-plugin --config Release --target AntiValsAudition validator ui_render_test --parallel 2
+        run: cmake --build build-plugin --config Release --target AntiValsAudition validator ui_render_test host_smoke --parallel 2
       - name: Validate compiled VST3 independently of MSBuild
         shell: pwsh
         run: |
@@ -117,6 +124,14 @@ jobs:
           if ($exe.Count -ne 1) { throw 'Native renderer smoke executable not found' }
           & $exe[0].FullName
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Loaded binary host and native editor lifecycle smoke
+        shell: pwsh
+        run: |
+          $exe = @(Get-ChildItem build-plugin -Recurse -File -Filter host_smoke.exe)
+          if ($exe.Count -ne 1) { throw 'Host smoke executable not found' }
+          $bundle = Get-Item build-plugin/VST3/Release/AntiVals-Audition.vst3
+          & $exe[0].FullName $bundle.FullName | Tee-Object -FilePath host-smoke.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Package verified audition bundle
         shell: pwsh
         run: |
@@ -127,6 +142,7 @@ jobs:
           Copy-Item sdk/LICENSE.txt stage/Steinberg-SDK-LICENSE.txt
           Copy-Item plugin/README.md stage/AUDITION-README.md
           Copy-Item validator-report.txt stage/validator-report.txt
+          Copy-Item host-smoke.txt stage/host-smoke.txt
           Copy-Item ui-*.png stage/
           $env:GITHUB_SHA | Set-Content stage/revision.txt
           Get-ChildItem stage -Recurse -File | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash)  $($_.Path.Substring($PWD.Path.Length+7))" } | Set-Content stage/sha256.txt

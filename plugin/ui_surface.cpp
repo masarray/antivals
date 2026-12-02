@@ -30,9 +30,9 @@ template<std::size_t N>void ring(Graphics& g,const Tick(&ticks)[N],double value)
         g.DrawLine(&p,ticks[i].x1,ticks[i].y1,ticks[i].x2,ticks[i].y2);
     }
 }
-void digits(Graphics& g,Bitmap& atlas,int value,int cx,int top,double scale){
+void digits(Graphics& g,Bitmap& atlas,int value,int cx,int top,double glyphScale){
     const auto s=std::to_wstring(value);
-    const int h=int(std::round(37*scale)),w=int(std::round(18*scale)),step=int(std::round(22*scale));
+    const int h=int(std::round(37*glyphScale)),w=int(std::round(18*glyphScale)),step=int(std::round(22*glyphScale));
     const int start=cx-(int(s.size()-1)*step+w)/2;
     for(std::size_t i=0;i<s.size();++i){int d=s[i]==L'-'?10:s[i]-L'0';crop(g,atlas,{start+int(i)*step,top,w,h},d*24+2,850,18,37);}
 }
@@ -60,13 +60,14 @@ void Surface::paint(Graphics& g,const EditorState& s)const{
     crop(g,a,{0,0,width,height},0,0,width,height);
     const auto src=std::clamp(int(c.get(ParameterId::Source)),0,3);
     label(g,sources[src],270,14,61,33,13,whiteInk,false);
-    const bool bypass=c.get(ParameterId::Bypass)!=0;
-    if(bypass)roundFill(g,{978,14,83,33},Color(255,94,68,119),16);
-    label(g,bypass?L"Bypassed":L"Bypass",978,14,83,33,13,whiteInk);
+    label(g,src==1||src==2?L"MANUAL FALLBACK":L"AUDITION",650,14,200,33,11,muted);
+    const bool isBypassed=c.get(ParameterId::Bypass)!=0;
+    if(isBypassed)roundFill(g,{978,14,83,33},Color(255,94,68,119),16);
+    label(g,isBypassed?L"Bypassed":L"Bypass",978,14,83,33,13,whiteInk);
     const int mask=int(c.get(ParameterId::ManualMask));
     label(g,mask==4095?L"Chromatic":L"Custom",375,88,115,28,13,whiteInk,false);
-    auto reference=std::to_wstring(int(std::lround(c.get(ParameterId::Reference))))+L" Hz";
-    label(g,reference.c_str(),737,88,101,28,13,whiteInk,false);
+    auto tuning=std::to_wstring(int(std::lround(c.get(ParameterId::Reference))))+L" Hz";
+    label(g,tuning.c_str(),737,88,101,28,13,whiteInk,false);
     label(g,c.get(ParameterId::ExactMidi)?L"Advanced \u00b7 Exact":L"Advanced",890,88,140,28,13,whiteInk,false);
     ring(g,speedTicks,normalize(ParameterId::Speed,c.get(ParameterId::Speed)));
     ring(g,amountTicks,normalize(ParameterId::Amount,c.get(ParameterId::Amount)));
@@ -81,12 +82,13 @@ void Surface::paint(Graphics& g,const EditorState& s)const{
         label(g,note.c_str(),272,240,500,80,65,whiteInk);
         auto cents=std::to_wstring(s.telemetry.commandCents)+L" cents command";
         label(g,cents.c_str(),272,316,500,31,18,Color(255,213,188,255));
-        label(g,bypass?L"BYPASSED":L"DETECTED",272,346,500,18,10,accent);
+        label(g,isBypassed?L"BYPASSED":L"DETECTED",272,346,500,18,10,accent);
     }else{
         label(g,L"\u2014",272,240,500,80,65,whiteInk);
         label(g,s.fresh?L"No voiced input":L"Waiting for host pitch data",272,316,500,31,18,Color(255,213,188,255));
-        label(g,bypass?L"BYPASSED":s.fresh?L"LISTENING":L"NO TELEMETRY",272,346,500,18,10,muted);
+        label(g,isBypassed?L"BYPASSED":s.fresh?L"LISTENING":L"NO TELEMETRY",272,346,500,18,10,muted);
     }
+    label(g,L"Pitch history unavailable in audition",363,495,613,39,11,muted);
     const wchar_t* st[]={L"Off",L"Short",L"Mid",L"Long"};
     const int selected=int(c.get(ParameterId::Stabilizer));
     for(int i=0;i<4;++i){if(i==selected)roundFill(g,{24+70*i,506,70,26},Color(255,102,79,139),13);label(g,st[i],24+70*i,504,70,30,12,i==selected?whiteInk:muted);}

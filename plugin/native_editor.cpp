@@ -24,6 +24,7 @@ public:
         if(!hwnd_){close();return kResultFalse;}
         const auto result=EditorView::attached(parent,type);
         if(result!=kResultTrue){close();return result;}
+        lastTelemetry_=controller->getParamNormalized(telemetryId);lastPacket_=0;state_.fresh=false;
         refresh(true);SetTimer(hwnd_,1,50,nullptr);
         return result;
     }
@@ -52,6 +53,7 @@ private:
     }
     void edit(ParameterId id,double normalized,bool oneShot){
         auto tag=static_cast<ParamID>(id);normalized=std::clamp(normalized,0.,1.);
+        if(std::abs(controller->getParamNormalized(tag)-normalized)<1e-12)return;
         if(oneShot)controller->beginEdit(tag);
         controller->setParamNormalized(tag,normalized);controller->performEdit(tag,normalized);
         if(oneShot)controller->endEdit(tag);refresh(true);

@@ -20,15 +20,16 @@ node(header,"rect",x=260,y=14,width=90,height=33,rx=8,fill="#17151e",stroke="#42
 node(header,"path",d="M332 28 L337 33 L342 28",fill="none",stroke="#bfb5ce",stroke_width="1.5",stroke_linecap="round")
 text(header,475,35,"Scale preset",13,anchor="middle")
 node(header,"path",d="M579 28 L584 33 L589 28",fill="none",stroke="#bfb5ce",stroke_width="1.5",stroke_linecap="round")
-text(header,750,34,"AUDITION",11,"#b5a6ce","middle")
+
 setup=find(root,"musical-setup")
 remove(setup,lambda c:c.tag==tag("text") and c.get("y")=="106")
 remove(setup,lambda c:c.get("id") in ("setup-chevron-0","setup-chevron-1","setup-chevron-3"))
 text(setup,33,106,"Auto · 70–1000 Hz",13,"#aaa3b7");text(setup,254,106,"Mask",13,"#aaa3b7");text(setup,537,106,"Lab · 32 ms",13,"#dcd5ec")
-remove(find(root,"pitch-spectrum"),lambda c:c.tag==tag("text"))
+remove(find(root,"pitch-spectrum"),lambda c:c.tag in (tag("text"),tag("circle")))
 ticks=[]
 for dial in ("speed","amount","sustain"):
     g=find(root,dial+"-dial");a=[]
+    remove(g,lambda c:c.tag==tag("circle") and float(c.get("r","0"))<4)
     for p in list(g):
         if p.tag!=tag("path"):continue
         nums=re.findall(r"-?\d+(?:\.\d+)?",p.get("d",""))
