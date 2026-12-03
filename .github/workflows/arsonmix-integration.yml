@@ -1,0 +1,70 @@
+name: ArSonMix Live8 host integration evidence
+on:
+  push:
+    branches: ['qualification/arsonmix-live8']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  real-arsonmix-host:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: masarray/arsonmix
+          ref: 46ff2dc6df779ca15c8279fffcfa9349031d5d15
+          path: host
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: juce-framework/JUCE
+          ref: 91ad83ae34a81e0833b1a2b0866f54846370ae53
+          path: JUCE
+          persist-credentials: false
+      - name: Fetch exact previously verified audition artifact
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $metadata = gh api repos/masarray/antivals/actions/artifacts/15779429391 | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $metadata.expired -or $metadata.workflow_run.head_sha -ne 'fc7d6b91762d94022cfb8ed1f185f201d58d447d' -or $metadata.digest -ne 'sha256:80ebdecd1275943b83755ab303e5ccae5243aca4b3d921580aa8aceda09bb236') { throw 'Artifact provenance mismatch' }
+          gh run download 47219041112 --repo masarray/antivals --name AntiVals-Windows-VST3-Audition --dir audition
+          if ($LASTEXITCODE -ne 0) { throw 'Artifact download failed' }
+          if ((Get-Content audition/revision.txt -Raw).Trim() -ne 'fc7d6b91762d94022cfb8ed1f185f201d58d447d') { throw 'Revision mismatch' }
+          $root = (Resolve-Path audition).Path
+          $count = 0
+          foreach ($line in Get-Content audition/sha256.txt) {
+            if ($line -notmatch '^([a-fA-F0-9]{64})  (.+)$') { throw 'Malformed manifest' }
+            $hash = $Matches[1]; $relative = $Matches[2]
+            $path = [IO.Path]::GetFullPath([IO.Path]::Combine($root,$relative))
+            if (!$path.StartsWith($root + [IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)) { throw 'Path escape' }
+            if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $hash) { throw "Hash mismatch: $relative" }
+            $count++
+          }
+          if ($count -lt 30) { throw 'Incomplete manifest' }
+          Write-Host "Verified exact audition revision and $count manifest entries"
+      - name: Configure production JUCE host probe only
+        shell: pwsh
+        run: |
+          if ((git -C host rev-parse HEAD) -ne '46ff2dc6df779ca15c8279fffcfa9349031d5d15') { throw 'Host source pin' }
+          if ((git -C JUCE rev-parse HEAD) -ne '91ad83ae34a81e0833b1a2b0866f54846370ae53') { throw 'JUCE source pin' }
+          cmake -S host/tests/antivals_integration -B build-av-host -A x64 "-DJUCE_ROOT=$PWD/JUCE"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build isolated actual host probe
+        run: cmake --build build-av-host --config Release --target ARMixAntiValsHostProbe --parallel 2
+      - name: Exercise actual AntiVals and native Doubler rack
+        shell: pwsh
+        run: |
+          $exe = @(Get-ChildItem build-av-host -Recurse -Filter ARMixAntiValsHostProbe.exe)
+          if ($exe.Count -ne 1) { throw 'Probe executable missing' }
+          $bundle = Get-Item audition/AntiVals-Audition.vst3
+          & $exe[0].FullName $bundle.FullName | Tee-Object -FilePath host-integration.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-Content host-integration.txt -Raw) -notmatch 'ARSONMIX_ANTIVALS PASS') { throw 'Probe summary absent' }
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: ArSonMix-AntiVals-Live8-Host-Evidence
+          path: host-integration.txt
+          if-no-files-found: error
+          retention-days: 14
