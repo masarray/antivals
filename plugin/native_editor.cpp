@@ -46,6 +46,7 @@ private:
     struct PopupItem {std::wstring title;int value;};
     std::vector<std::filesystem::path> userPresets_;
     std::vector<PopupItem> popup_;Rect popupRect_{};int popupKind_{-1},popupHover_{-1},popupRows_{};
+    const wchar_t* groupNotice_{};ULONGLONG groupNoticeUntil_{};
     int hoverControl_{-1};
     Config dragBefore_{};ParameterId numericId_{};std::string numeric_;bool numericReplace_{},numericError_{};
     const wchar_t* tip_{};ULONGLONG tipSince_{};double tipX_{},tipY_{};
@@ -109,11 +110,12 @@ private:
         if(gesture)controller->endEdit(tag);
     }
     void applyConfig(const Config& c){
+        const auto before=currentConfig();
         FUnknownPtr<IComponentHandler2> group(controller->getComponentHandler());
         const bool grouped=group&&group->startGroupEdit()==kResultOk;
         for(const auto& p:parameterSchema)send(p.id,normalize(p.id,c.get(p.id)),true);
         if(grouped)group->finishGroupEdit();
-        refresh(true);
+        nativePublishLink(controller,before);refresh(true);
     }
     void transaction(const Config& c){
         const auto before=currentConfig();workflow().commit(before,c);
@@ -127,7 +129,7 @@ private:
         if(!static_cast<unsigned>(drag_))return;
         controller->endEdit(static_cast<ParamID>(drag_));const auto after=currentConfig();
         auto before=after;before.set(drag_,dragBefore_.get(drag_));
-        drag_={};workflow().commit(before,after);if(hwnd_)InvalidateRect(hwnd_,nullptr,FALSE);
+        drag_={};workflow().commit(before,after);nativeLinkDrag(controller,false);nativePublishLink(controller,before);if(hwnd_)InvalidateRect(hwnd_,nullptr,FALSE);
     }
     void historyAction(bool redo){
         finishDrag();Config c;const bool ok=redo?workflow().redo(currentConfig(),c):workflow().undo(currentConfig(),c);
@@ -141,6 +143,39 @@ private:
         auto dir=std::filesystem::path(base)/L"ArSonMiX"/L"AntiVals"/L"Presets";
         std::error_code ec;std::filesystem::create_directories(dir,ec);
         return ec?std::filesystem::path{}:dir;
+    }
+    bool copyLink(const std::wstring& code){
+        if(code.size()!=38)return false;
+        const auto bytes=(code.size()+1)*sizeof(wchar_t);
+        HGLOBAL data=GlobalAlloc(GMEM_MOVEABLE,bytes);if(!data)return false;
+        auto* p=GlobalLock(data);if(!p){GlobalFree(data);return false;}
+        std::memcpy(p,code.c_str(),bytes);GlobalUnlock(data);
+        if(!OpenClipboard(hwnd_)){GlobalFree(data);return false;}
+        const bool ok=EmptyClipboard()&&SetClipboardData(CF_UNICODETEXT,data)!=nullptr;
+        CloseClipboard();if(!ok)GlobalFree(data);return ok;
+    }
+    std::wstring clipboardLink(){
+        std::wstring result;if(!OpenClipboard(hwnd_))return result;
+        if(auto data=GetClipboardData(CF_UNICODETEXT)){
+            const auto size=GlobalSize(data)/sizeof(wchar_t);
+            if(size>=39&&size<=4096){
+                if(auto* p=static_cast<const wchar_t*>(GlobalLock(data))){
+                    if(p[38]==0)result.assign(p,38);GlobalUnlock(data);
+                }
+            }
+        }
+        CloseClipboard();return result;
+    }
+    void groupAction(int action){
+        finishDrag();
+        bool ok=false;
+        try{
+            if(action==10)ok=copyLink(nativeLinkCode(controller,true));
+            if(action==11)ok=nativeJoinLink(controller,clipboardLink());
+            if(action==12){nativeLeaveLink(controller);ok=true;}
+        }catch(...){}
+        groupNotice_=ok?(action==10?L"Link code copied. Join from another AntiVals.":action==11?L"Instance linked":L"Instance unlinked"):L"Link failed: same host process and valid code required";
+        groupNoticeUntil_=GetTickCount64()+3500;refresh(true);
     }
     void scanPresets(){
         userPresets_.clear();
@@ -244,6 +279,11 @@ private:
         button(undoButton,L"\u21B6",false,w.canUndo());button(redoButton,L"\u21B7",false,w.canRedo());
         button(aButton,L"A",w.active()==0,true);button(copyButton,w.active()==0?L"\u2192":L"\u2190",false,true);button(bButton,L"B",w.active()==1,true);
         button(openPresetButton,L"Open",false,true);button(savePresetButton,L"Save",false,true);
+        if(groupNotice_&&GetTickCount64()<groupNoticeUntil_){
+            RectF box(630.f,124.f,427.f,26.f);SolidBrush bg(Color(245,31,27,42)),ink(Color(255,230,221,245));
+            Pen edge(Color(255,91,77,113),1);g.FillRectangle(&bg,box);g.DrawRectangle(&edge,box);
+            g.DrawString(groupNotice_,-1,&font,box,&fmt,&ink);
+        }
         if(static_cast<unsigned>(numericId_)){
             const antivals::ui::Rect r=numericId_==ParameterId::Speed?speed:numericId_==ParameterId::Amount?amount:numericId_==ParameterId::Sustain?sustain:reference;
             RectF box(float(r.x),float(r.y+r.h/2-19),float(r.w),38);
@@ -269,7 +309,12 @@ private:
         if(type==0){const wchar_t* names[]={L"Manual",L"Listen",L"Follow Music",L"MIDI Targets"};for(int i=0;i<4;++i)popup_.push_back({names[i],i});}
         if(type==1){popup_.push_back({L"Chromatic",4095});for(int m=0;m<2;++m)for(int i=0;i<12;++i)popup_.push_back({std::wstring(notes[i])+(m?L" Minor":L" Major"),scaleMask(i,m!=0)});}
         if(type==2){for(int i:{400,415,430,432,440,442,444,460,480})popup_.push_back({std::to_wstring(i)+L" Hz",i});}
-        if(type==3){popup_.push_back({L"Exact MIDI note",1});if(state_.fresh&&state_.music.mask)popup_.push_back({L"Apply detected scale",2});}
+        if(type==3){
+            popup_.push_back({L"Exact MIDI note",1});
+            if(state_.fresh&&state_.music.mask)popup_.push_back({L"Apply detected scale",2});
+            if(nativeLinked(controller)){popup_.push_back({L"Copy linked group code",10});popup_.push_back({L"Leave linked group",12});}
+            else {popup_.push_back({L"Create link & copy code",10});popup_.push_back({L"Join link from clipboard",11});}
+        }
         if(type==4){
             for(int i=0;i<int(vocalPresets.size());++i)popup_.push_back({vocalPresets[i].name,i});
             scanPresets();
@@ -277,7 +322,7 @@ private:
             popup_.push_back({L"Browse user presets...",-1});
         }
         popupRows_=type==1?13:int(popup_.size());
-        const int w=type==1?304:std::max(200,anchor.w);
+        const int w=type==1?304:type==3?256:std::max(200,anchor.w);
         popupRect_={std::min(anchor.x,width-w-10),anchor.y+anchor.h+4,w,8+24*popupRows_};
         SetFocus(hwnd_);InvalidateRect(hwnd_,nullptr,FALSE);
     }
@@ -305,6 +350,7 @@ private:
         if(kind==2)edit(ParameterId::Reference,normalize(ParameterId::Reference,value),true);
         if(kind==3&&value==1)edit(ParameterId::ExactMidi,state_.config.get(ParameterId::ExactMidi)?0.:1.,true);
         if(kind==3&&value==2&&state_.fresh&&state_.music.mask)edit(ParameterId::ManualMask,normalize(ParameterId::ManualMask,state_.music.mask),true);
+        if(kind==3&&value>=10){groupAction(value);return;}
         if(kind==4&&value==-1){presetFile(false);return;}
         if(kind==4&&value>=100){
             bool ok=false;try{const auto i=static_cast<unsigned>(value-100);if(i<userPresets_.size())ok=loadPreset(userPresets_[i]);}catch(...){}
@@ -333,7 +379,7 @@ private:
         if(aButton.contains(px,py)||bButton.contains(px,py)){chooseSlot(bButton.contains(px,py)?1:0);return;}
         if(copyButton.contains(px,py)){workflow().copyToOther(currentConfig());controller->setDirty(true);return;}
         if(openPresetButton.contains(px,py)||savePresetButton.contains(px,py)){presetFile(savePresetButton.contains(px,py));return;}
-        if(static_cast<unsigned>(id)){dragBefore_=currentConfig();drag_=id;dragStart_=normalize(id,state_.config.get(id));dragY_=int(py);controller->beginEdit(static_cast<ParamID>(id));SetCapture(hwnd_);return;}
+        if(static_cast<unsigned>(id)){dragBefore_=currentConfig();drag_=id;nativeLinkDrag(controller,true);dragStart_=normalize(id,state_.config.get(id));dragY_=int(py);controller->beginEdit(static_cast<ParamID>(id));SetCapture(hwnd_);return;}
         if(source.contains(px,py)){menu(0,source);return;}
         if(preset.contains(px,py)){menu(4,preset);return;}
         if(scale.contains(px,py)||key.contains(px,py)){menu(1,scale.contains(px,py)?scale:key);return;}

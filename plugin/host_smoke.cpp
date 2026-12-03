@@ -164,6 +164,42 @@ int main(int argc,char** argv){
    SendMessageW(child,WM_LBUTTONDBLCLK,MK_LBUTTON,MAKELPARAM(139,295));
    SendMessageW(child,WM_CHAR,L'-',0);SendMessageW(child,WM_CHAR,L'3',0);SendMessageW(child,WM_CHAR,13,0);
    check(controller->getParamNormalized(speed)==0&&controller->getParamNormalized(static_cast<ParamID>(ParameterId::HardLead))==1,"numeric negative speed");
+   // Explicit same-process group link, with the receiving editor closed.
+   // Drive the real editor actions; timer dispatch must apply host gestures.
+   click(940,102);click(940,160); // Advanced / Create link & copy code
+   check(OpenClipboard(child)!=FALSE,"group clipboard open");
+   auto linkData=GetClipboardData(CF_UNICODETEXT);check(linkData!=nullptr,"group code exists");
+   auto* code=static_cast<const wchar_t*>(GlobalLock(linkData));
+   check(code&&GlobalSize(linkData)>=39*sizeof(wchar_t)&&code[0]==L'{'&&code[37]==L'}'&&code[38]==0,"group code format");
+   GlobalUnlock(linkData);CloseClipboard();
+   IPtr<IEditController> second;
+   for(const auto& info:factory.classInfos())if(info.category()==kVstComponentControllerClass)second=factory.createInstance<IEditController>(info.ID());
+   check(second&&second->initialize(host.get())==kResultOk,"second controller");
+   auto handler2=owned(new Handler);check(second->setComponentHandler(handler2.get())==kResultOk,"second handler");
+   const auto sourceId=static_cast<ParamID>(ParameterId::Source),bypassId=static_cast<ParamID>(ParameterId::Bypass);
+   second->setParamNormalized(sourceId,1.);second->setParamNormalized(bypassId,1.);
+   auto parent2=CreateWindowExW(0,L"STATIC",L"Group receiver",WS_OVERLAPPEDWINDOW,0,0,1120,760,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
+   check(parent2!=nullptr,"group parent");
+   auto receiver=owned(second->createView(ViewType::kEditor));check(receiver&&receiver->attached(parent2,kPlatformTypeHWND)==kResultTrue,"group receiver attach");
+   HWND child2=GetWindow(parent2,GW_CHILD);check(child2!=nullptr,"group receiver child");
+   const auto click2=[&](int x,int y){SendMessageW(child2,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(x,y));SendMessageW(child2,WM_LBUTTONUP,0,MAKELPARAM(x,y));};
+   click2(940,102);click2(940,184); // Advanced / Join link from clipboard
+   check(second->getParamNormalized(speed)==0&&second->getParamNormalized(static_cast<ParamID>(ParameterId::HardLead))==1,"group initial snapshot");
+   check(receiver->removed()==kResultTrue,"group close receiver");receiver=nullptr;
+   const auto pump=[](){const auto until=GetTickCount64()+350;while(GetTickCount64()<until){MSG msg{};while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)){TranslateMessage(&msg);DispatchMessageW(&msg);}Sleep(5);}};
+   const auto setSpeed=[&](wchar_t a,wchar_t b){SendMessageW(child,WM_LBUTTONDBLCLK,MK_LBUTTON,MAKELPARAM(139,295));SendMessageW(child,WM_CHAR,a,0);SendMessageW(child,WM_CHAR,b,0);SendMessageW(child,WM_CHAR,13,0);};
+   setSpeed(L'2',L'3');pump();
+   check(std::abs(second->getParamNormalized(speed)-ui::normalize(ParameterId::Speed,23))<1e-9,"closed editor group sync");
+   check(second->getParamNormalized(sourceId)==1&&second->getParamNormalized(bypassId)==1,"local source and bypass preserved");
+   check(handler2->edits>0&&handler2->begins==handler2->ends,"group receiver host gestures");
+   receiver=owned(second->createView(ViewType::kEditor));check(receiver&&receiver->attached(parent2,kPlatformTypeHWND)==kResultTrue,"group reopen");
+   child2=GetWindow(parent2,GW_CHILD);click2(940,102);click2(940,184); // Leave
+   setSpeed(L'3',L'1');pump();
+   check(std::abs(second->getParamNormalized(speed)-ui::normalize(ParameterId::Speed,23))<1e-9,"leave stops sync");
+   check(receiver->removed()==kResultTrue,"group receiver remove");receiver=nullptr;
+   second->setComponentHandler(nullptr);second->terminate();second=nullptr;DestroyWindow(parent2);
+   click(940,102);click(940,184); // Leave original group
+   std::cout<<"group create/join/closed-editor sync/local isolation/leave PASS\n";
    click(420,30);click(420,88); // Hard Tune, second row of nonmodal popup
    check(controller->getParamNormalized(speed)==0&&controller->getParamNormalized(static_cast<ParamID>(ParameterId::Amount))==1,"functional Hard Tune popup");
    click(410,102);click(405,135); // chromatic mask

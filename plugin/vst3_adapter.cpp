@@ -1,6 +1,8 @@
 #include <bit>
 #include "engine_core.hpp"
 #include "native_editor.hpp"
+#include "instance_link.hpp"
+#include "base/source/timer.h"
 #include "../model/editor_vm.hpp"
 #include <cstring>
 #include "public.sdk/source/vst/vstaudioeffect.h"
@@ -283,9 +285,11 @@ private:
     ConfigSnapshot pending_{},applied_{};
     std::atomic<std::uint64_t> consumed_{0};
 };
-class Controller final:public EditController {
+class Controller final:public EditController,private ITimerCallback {
 public:
     static FUnknown* create(void*){return static_cast<IEditController*>(new Controller);}
+    ~Controller()override{leaveLink();}
+    tresult PLUGIN_API terminate()override{leaveLink();return EditController::terminate();}
     tresult PLUGIN_API initialize(FUnknown* context)override{
         const auto r=EditController::initialize(context);if(r!=kResultOk)return r;
         for(const auto& p:parameterSchema){
@@ -327,10 +331,11 @@ public:
         for(auto& slot:saved.slots)for(const auto& p:parameterSchema){double v{};if(!io.readDouble(v)||!slot.set(p.id,v))return kResultFalse;}
         // Component state is authoritative. Controller restore does not send
         // host edits or override processor parameters.
-        return workflow_.restore(saved)?kResultOk:kResultFalse;
+        leaveLink();return workflow_.restore(saved)?kResultOk:kResultFalse;
     }
     tresult PLUGIN_API setComponentState(IBStream* stream)override{
         Config c;if(!readConfig(stream,c))return kResultFalse;
+        leaveLink();
         for(auto& p:parameterSchema)setParamNormalized(static_cast<ParamID>(p.id),normalized(p,c.get(p.id)));
         return kResultOk;
     }
@@ -351,15 +356,72 @@ public:
         if(msg->getAttributes()->setInt("note",note)!=kResultOk)return false;
         return sendMessage(msg)==kResultOk;
     }
+    bool linked()const noexcept{return link_.linked();}
+    std::wstring linkCode(bool create){
+        try{
+            if(create&&!link_.linked()){
+                if(!link_.create(currentConfig()))return {};
+                if(!startLinkTimer()){leaveLink();return {};}
+            }
+            return link_.code();
+        }catch(...){return {};}
+    }
+    bool joinLink(const std::wstring& code){
+        if(!getComponentHandler())return false;
+        try{
+            if(!link_.join(code))return false;
+            if(!startLinkTimer()){leaveLink();return false;}
+            onTimer(linkTimer_.get());return true;
+        }catch(...){leaveLink();return false;}
+    }
+    void leaveLink()noexcept{
+        if(linkTimer_){linkTimer_->stop();linkTimer_=nullptr;}
+        link_.leave();linkDrag_=false;
+    }
+    void publishLink(const Config& before){
+        if(link_.linked()&&!receiving_)try{link_.publish(before,currentConfig());}catch(...){}
+    }
+    void linkDrag(bool active)noexcept{linkDrag_=active;}
     ui::Workflow& workflow()noexcept{return workflow_;}
     NativeTelemetry poll(){if(getPeer())sendMessageID("AntiVals.Poll");return {live_.load(std::memory_order_acquire),orbPacket_.load(std::memory_order_acquire),musicPacket_.load(std::memory_order_acquire)};}
     IPlugView* PLUGIN_API createView(FIDString name)override{
         return name&&std::strcmp(name,ViewType::kEditor)==0?createNativeEditor(this):nullptr;
     }
 private:
+    Config currentConfig(){
+        Config c;for(const auto& p:parameterSchema)c.set(p.id,plain(p,getParamNormalized(static_cast<ParamID>(p.id))));return c;
+    }
+    bool startLinkTimer(){
+        if(linkTimer_)return true;
+        linkTimer_=owned(Timer::create(this,100));return bool(linkTimer_);
+    }
+    void onTimer(Timer*)override{
+        if(linkDrag_||receiving_||!link_.linked()||!getComponentHandler())return;
+        IPtr<Controller> lifetime(this);
+        Config next=currentConfig();
+        try{if(!link_.receive(next))return;}catch(...){return;}
+        receiving_=true;
+        FUnknownPtr<IComponentHandler2> group(getComponentHandler());
+        const bool grouped=group&&group->startGroupEdit()==kResultOk;
+        for(const auto& p:parameterSchema){
+            const auto tag=static_cast<ParamID>(p.id);const auto value=normalized(p,next.get(p.id));
+            if(std::abs(getParamNormalized(tag)-value)<1e-12)continue;
+            beginEdit(tag);setParamNormalized(tag,value);performEdit(tag,value);endEdit(tag);
+        }
+        if(grouped)group->finishGroupEdit();
+        workflow_.observe(currentConfig());
+        receiving_=false;
+    }
+    InstanceLink link_;IPtr<Timer> linkTimer_;bool linkDrag_{},receiving_{};
     ui::Workflow workflow_{};
     std::atomic<std::uint64_t> live_{0},orbPacket_{0},musicPacket_{0};
 };
+bool nativeLinked(EditController* c){return static_cast<Controller*>(c)->linked();}
+std::wstring nativeLinkCode(EditController* c,bool create){return static_cast<Controller*>(c)->linkCode(create);}
+bool nativeJoinLink(EditController* c,const std::wstring& code){return static_cast<Controller*>(c)->joinLink(code);}
+void nativeLeaveLink(EditController* c){static_cast<Controller*>(c)->leaveLink();}
+void nativePublishLink(EditController* c,const Config& before){static_cast<Controller*>(c)->publishLink(before);}
+void nativeLinkDrag(EditController* c,bool active){static_cast<Controller*>(c)->linkDrag(active);}
 bool nativeAudition(EditController* c,unsigned note){return static_cast<Controller*>(c)->audition(note);}
 ui::Workflow& nativeWorkflow(EditController* c){return static_cast<Controller*>(c)->workflow();}
 NativeTelemetry requestNativeTelemetry(EditController* c){return static_cast<Controller*>(c)->poll();}

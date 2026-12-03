@@ -95,7 +95,7 @@ int main(){
     // positive zero crossings in matched periods; fit 6Hz modulation after
     // exact declared latency alignment. Report acoustic evidence separately
     // from the previous note-intent-only vibrato test.
-    for(double ms:{24.,32.}){
+    for(double ms:{8.,24.,32.}){
         EngineCore natural;check(natural.prepare(48000,ms,ms<32),"vibrato prepare");
         natural.set(ParameterId::ManualMask,1<<9);natural.set(ParameterId::Speed,45);
         natural.set(ParameterId::Amount,100);natural.set(ParameterId::Sustain,-60);

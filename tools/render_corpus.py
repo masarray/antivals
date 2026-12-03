@@ -20,33 +20,41 @@ delay = sys.argv[4] if len(sys.argv)>4 else "24"
 with open(archive, "rb") as f:
     if hashlib.file_digest(f, "md5").hexdigest() != MD5:
         raise ValueError("Corpus checksum")
-tracks = []
-with zipfile.ZipFile(archive) as z:
-    names = sorted(n for n in z.namelist() if pathlib.PurePosixPath(n).name.startswith("vocadito_") and n.endswith(".wav") and not n.startswith("__MACOSX/"))
-    if len(names) != 40:
-        raise ValueError("Expected 40 tracks")
-    for n in names:
-        with wave.open(io.BytesIO(z.read(n)), "rb") as w:
-            if w.getnchannels() != 1 or w.getsampwidth() != 2:
-                raise ValueError(n)
-            rate, pcm = w.getframerate(), w.readframes(w.getnframes())
-        r = subprocess.run([str(pathlib.Path(executable).resolve()), str(rate), delay], input=pcm, capture_output=True, check=True, timeout=45)
-        a, b = array.array("h"), array.array("f")
-        a.frombytes(pcm)
-        b.frombytes(r.stdout)
-        if sys.byteorder != "little":
-            a.byteswap(); b.byteswap()
-        if len(a) != len(b) or not a or not all(math.isfinite(v) for v in b):
-            raise ValueError("Output length/finite failure: " + n)
-        m = re.search(r"wet_samples=(\d+).*faults=(\d+)", r.stderr.decode())
-        if not m:
-            raise ValueError("Missing renderer evidence")
-        energy_a = sum((v/32768)**2 for v in a)
-        energy_b = sum(v*v for v in b)
-        db = 10*math.log10(energy_b/energy_a) if energy_a>0 and energy_b>0 else None
-        tracks.append(dict(track=pathlib.PurePosixPath(n).name, samples=len(a), wet_samples=int(m[1]), renderer_faults=int(m[2]), peak=max(map(abs,b)), rms_delta_db=db))
-summary = dict(delay_ms=float(delay), tracks=len(tracks), samples=sum(t["samples"] for t in tracks), wet_samples=sum(t["wet_samples"] for t in tracks), renderer_faults=sum(t["renderer_faults"] for t in tracks), max_peak=max(t["peak"] for t in tracks), max_abs_rms_delta_db=max(abs(t["rms_delta_db"]) for t in tracks if t["rms_delta_db"] is not None))
-pathlib.Path(output).write_text(json.dumps(dict(summary=summary, per_track=tracks), indent=2)+"\n")
+def evaluate(delay):
+    tracks = []
+    with zipfile.ZipFile(archive) as z:
+        names = sorted(n for n in z.namelist() if pathlib.PurePosixPath(n).name.startswith("vocadito_") and n.endswith(".wav") and not n.startswith("__MACOSX/"))
+        if len(names) != 40:
+            raise ValueError("Expected 40 tracks")
+        for n in names:
+            with wave.open(io.BytesIO(z.read(n)), "rb") as w:
+                if w.getnchannels() != 1 or w.getsampwidth() != 2:
+                    raise ValueError(n)
+                rate, pcm = w.getframerate(), w.readframes(w.getnframes())
+            r = subprocess.run([str(pathlib.Path(executable).resolve()), str(rate), delay], input=pcm, capture_output=True, check=True, timeout=45)
+            a, b = array.array("h"), array.array("f")
+            a.frombytes(pcm)
+            b.frombytes(r.stdout)
+            if sys.byteorder != "little":
+                a.byteswap(); b.byteswap()
+            if len(a) != len(b) or not a or not all(math.isfinite(v) for v in b):
+                raise ValueError("Output length/finite failure: " + n)
+            m = re.search(r"wet_samples=(\d+).*faults=(\d+)", r.stderr.decode())
+            if not m:
+                raise ValueError("Missing renderer evidence")
+            energy_a = sum((v/32768)**2 for v in a)
+            energy_b = sum(v*v for v in b)
+            db = 10*math.log10(energy_b/energy_a) if energy_a>0 and energy_b>0 else None
+            tracks.append(dict(track=pathlib.PurePosixPath(n).name, samples=len(a), wet_samples=int(m[1]), renderer_faults=int(m[2]), peak=max(map(abs,b)), rms_delta_db=db))
+    summary = dict(delay_ms=float(delay), tracks=len(tracks), samples=sum(t["samples"] for t in tracks), wet_samples=sum(t["wet_samples"] for t in tracks), renderer_faults=sum(t["renderer_faults"] for t in tracks), max_peak=max(t["peak"] for t in tracks), max_abs_rms_delta_db=max(abs(t["rms_delta_db"]) for t in tracks if t["rms_delta_db"] is not None))
+    return dict(summary=summary, per_track=tracks)
+
+result = evaluate(delay)
+summary = result['summary']
+if len(sys.argv) == 4:
+    result['live_candidate'] = evaluate('8')
+    print(json.dumps(result['live_candidate']['summary']))
+pathlib.Path(output).write_text(json.dumps(result, indent=2)+'\n')
 print(json.dumps(summary))
 if summary['renderer_faults'] != 0:
     raise ValueError('Renderer faults')

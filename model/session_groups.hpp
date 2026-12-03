@@ -24,6 +24,18 @@ public:
         if(changed)++slot.revision;
         return slot.revision;
     }
+    // Merge only fields changed by the explicit gesture; a stale local
+    // snapshot must never overwrite other members' independent edits.
+    std::uint64_t publishEdit(unsigned group,const Config& before,const Config& after)noexcept{
+        if(!valid(group))return 0;
+        auto& slot=groups_[group-1];if(!slot.revision)return publish(group,after);
+        bool changed=false;
+        for(auto id:shared)if(std::abs(before.get(id)-after.get(id))>1e-9&&std::abs(slot.config.get(id)-after.get(id))>1e-9){
+            slot.config.set(id,after.get(id));changed=true;
+        }
+        if(changed)++slot.revision;
+        return slot.revision;
+    }
     // Call with revision 0 on joining/rejoining any group. The result is a
     // complete validated snapshot; do not mutate a running EngineCore here.
     bool receive(unsigned group,std::uint64_t& seen,Config& config)const noexcept{

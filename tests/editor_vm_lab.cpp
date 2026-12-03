@@ -99,6 +99,10 @@ int main(){
     leader.set(ParameterId::Speed,42);check(sessionA.publish(1,leader)==2&&sessionA.receive(1,seen,member)&&member.get(ParameterId::Speed)==42);
     seen=0;check(!sessionA.receive(2,seen,member)&&sessionA.publish(0,leader)==0);
     check(sessionA.publish(2,leader)==1&&sessionA.receive(2,seen,member));
+    Config stale,edit=stale;edit.set(ParameterId::Amount,55);
+    check(sessionA.publishEdit(1,stale,edit)==3);
+    seen=0;check(sessionA.receive(1,seen,member)&&member.get(ParameterId::Speed)==42&&member.get(ParameterId::Amount)==55);
+    edit=stale;edit.set(ParameterId::Bypass,1);check(sessionA.publishEdit(1,stale,edit)==3);
     std::cout<<"session group scope, revisions, local bypass/routing PASS\n";
     Config defaults;check(std::wstring_view(presetName(defaults))==L"Natural Vocal");
     EditorState a,b;check(same(a,b));b.serial=123;check(same(a,b));b.energyHistory.append(bOrb);check(!same(a,b));b.energyHistory={};check(same(a,b));b.config.set(ParameterId::Amount,90);check(!same(a,b));

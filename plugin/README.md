@@ -7,3 +7,6 @@ Default bus stereo/stereo; matched mono/mono still supported. Hard Tune sets Spe
 
 ## Workflow and latency candidate
 Controller state persists both A/B snapshots and selected slot; Undo/Redo stays local to the editing lifetime. The component state is authoritative for audio. 24 ms causal-history candidate uses retained same-generation pitch epochs when necessary, not future PCM. The 8 ms experiment is not a user-facing Live mode. Acoustic naturalness and real hardware qualification remain open.
+
+## Instance linking (same host process)
+Open Advanced → Create link & copy code on one AntiVals instance; in another instance choose Join link from clipboard. Linked controllers share correction parameters through explicit user edits only. Sync is coalesced at 100ms and remains active with closed editors. Source, bypass, MIDI state and routing stay local; DAW project restore unlinks. No cross-process or automatic cross-project linking. Leave linked group from Advanced. The existing native Harmonice Doubler can be inserted after AntiVals in ArSonMix without duplicating its DSP; native integration and licensing remain separate gates.
