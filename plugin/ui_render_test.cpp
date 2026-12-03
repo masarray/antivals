@@ -1,5 +1,6 @@
 #include "ui_surface.hpp"
 #include <iostream>
+#include <cwchar>
 using namespace antivals::ui;
 int main(){
     Surface surface;if(!surface.open()){std::cerr<<"asset open failed\n";return 1;}
@@ -25,7 +26,16 @@ int main(){
         const float b=std::max(0.f,float(std::sin((i-4.)*.11)))*std::max(0.f,float(std::sin(i*.037+.1)));
         state.energyHistory.push(unsigned(std::lround(15*a)),unsigned(std::lround(15*b)));
     }
+    for(int i=0;i<60;++i)state.ribbonMotion.advance(state.orb,state.ribbonCents,state.ribbonWet,trailStep);
     if(!render(L"ui-active.png",1)||!render(L"ui-active-200.png",2))return 1;
+    // Consecutive native frames of a held vocal-level fixture: identical PCM
+    // envelope, distinct temporal trail poses. Not an audio recording.
+    for(int i=0;i<24;++i){
+        state.ribbonMotion.advance(state.orb,state.ribbonCents,state.ribbonWet,trailStep);
+        wchar_t name[64]{};swprintf_s(name,L"ui-trail-%02d.png",i);
+        if(!render(name,1))return 1;
+    }
+    for(unsigned i=0;i<trailCount+2;++i)state.ribbonMotion.advance(OrbLevels{},0,0,trailStep);
     state.orb={};state.energyHistory={};state.ribbonCents=state.ribbonWet=0;state.fresh=false;state.config.set(antivals::ParameterId::Bypass,1);
     if(!render(L"ui-bypass.png",1))return 1;
     std::cout<<"native renderer snapshots written (offscreen, not host integration)\n";

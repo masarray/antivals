@@ -81,6 +81,7 @@ private:
             const auto ease=[k](float value,float target){return std::abs(value-target)<.01f?target:value+k*(target-value);};
             next.ribbonCents=ease(next.ribbonCents,next.fresh?float(next.renderedCents):0.f);
             next.ribbonWet=ease(next.ribbonWet,next.fresh?float(next.wet)/100.f:0.f);
+            next.ribbonMotion.advance(next.orb,next.ribbonCents,next.ribbonWet,dt);
         }
         const bool changed=force||!same(next,state_);state_=next;if(changed&&hwnd_)InvalidateRect(hwnd_,nullptr,FALSE);
     }

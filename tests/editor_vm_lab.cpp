@@ -23,14 +23,31 @@ int main(){
     check(smoothOrb(aOrb,bOrb,.016f)&&aOrb[0]<bOrb[0]);
     const OrbPoint base{735.f,300.f};
     const OrbLevels idle{};
-    for(int j=0;j<ribbonCount;++j)for(int i=0;i<=ribbonSegments;++i){
-        const auto p=deformRibbon(base,idle,j,i,-80,.9f);
-        check(p.x==base.x&&p.y==base.y);
-        const auto q=deformRibbon(base,bOrb,j,i,-80,.9f);
-        check(std::isfinite(q.x)&&std::isfinite(q.y)&&std::abs(q.x-base.x)<30&&std::abs(q.y-base.y)<30);
+    const RibbonPose rest{};
+    for(int i=0;i<=ribbonSegments;++i){
+        const auto p=deformRibbon(base,rest,i);check(p.x==base.x&&p.y==base.y);
     }
-    const auto p=deformRibbon(base,bOrb,1,0,0,0),q=deformRibbon(base,bOrb,1,ribbonSegments,0,0);
-    check(p.x==q.x&&p.y==q.y&&(p.x!=base.x||p.y!=base.y));
+    RibbonMotion motion;
+    motion.advance(idle,0,0,trailStep);check(motion.sameVisible(RibbonMotion{}));
+    motion.advance(bOrb,-80,.9f,trailStep);
+    const auto first=motion.at(0);check(first.activity>0&&motion.at(1)==rest);
+    motion.advance(bOrb,-80,.9f,trailStep);
+    check(motion.at(1)==first&&motion.at(0)!=first);
+    for(int i=0;i<60;++i)motion.advance(bOrb,-80,.9f,trailStep);
+    for(unsigned age=0;age<trailCount;++age){
+        const auto& pose=motion.at(age);
+        check(pose.morph>=0&&pose.morph<=24&&pose.activity>0);
+        const auto p=deformRibbon(base,pose,0),q=deformRibbon(base,pose,ribbonSegments);
+        check(p.x==q.x&&p.y==q.y);
+        for(int i=0;i<=ribbonSegments;++i){
+            const auto v=deformRibbon(base,pose,i);
+            check(std::isfinite(v.x)&&std::isfinite(v.y)&&std::abs(v.x-base.x)<65&&std::abs(v.y-base.y)<65);
+        }
+    }
+    for(unsigned i=0;i<trailCount+2;++i)motion.advance(idle,0,0,trailStep);
+    for(unsigned i=0;i<trailCount;++i)check(motion.at(i)==rest);
+    const auto settled=motion;motion.advance(idle,0,0,.1f);check(motion.sameVisible(settled));
+    std::cout<<"Temporal trail: delayed pose identity, closed loop and idle settle PASS\n";
     EnergyHistory history;
     history.append(bOrb);
     check(history.nonzero>0&&history.at(0,EnergyHistory::columns-1)==unsigned(std::lround(bOrb[5]*15)));

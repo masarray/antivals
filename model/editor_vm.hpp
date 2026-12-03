@@ -28,7 +28,7 @@ inline std::uint64_t packLive(LiveFrame f) noexcept{
 inline LiveFrame unpackLive(std::uint64_t v)noexcept{
     return {unpackTelemetry(double(v&telemetryMax)/telemetryMax),int((v>>24)&1023)-400,int((v>>34)&127),unsigned((v>>41)&65535)};
 }
-struct EditorState {Config config{};Telemetry telemetry{};bool fresh{};int renderedCents{},wet{};unsigned serial{};bool detailed{};std::array<int,80> history{};unsigned historyCount{},historyHead{};OrbLevels orb{};bool orbAvailable{};EnergyHistory energyHistory{};float ribbonCents{},ribbonWet{};};
+struct EditorState {Config config{};Telemetry telemetry{};bool fresh{};int renderedCents{},wet{};unsigned serial{};bool detailed{};std::array<int,80> history{};unsigned historyCount{},historyHead{};OrbLevels orb{};bool orbAvailable{};EnergyHistory energyHistory{};float ribbonCents{},ribbonWet{};RibbonMotion ribbonMotion{};};
 struct VocalPreset {const wchar_t* name;double speed,amount,sustain;int stabilizer;};
 inline constexpr std::array<VocalPreset,3> vocalPresets{{{L"Natural Vocal",45,85,40,1},{L"Hard Tune",0,100,0,0},{L"Gentle Vocal",95,55,65,2}}};
 inline const wchar_t* presetName(const Config& c)noexcept{
@@ -57,7 +57,7 @@ inline ParameterId dialAt(double x,double y)noexcept{
     }return static_cast<ParameterId>(0);
 }
 inline bool same(const EditorState& a,const EditorState& b)noexcept{
-    if(a.orb!=b.orb||a.orbAvailable!=b.orbAvailable||a.detailed!=b.detailed||a.energyHistory!=b.energyHistory||a.ribbonCents!=b.ribbonCents||a.ribbonWet!=b.ribbonWet||a.renderedCents!=b.renderedCents||a.wet!=b.wet||a.fresh!=b.fresh||a.telemetry.note!=b.telemetry.note||a.telemetry.commandCents!=b.telemetry.commandCents)return false;
+    if(a.orb!=b.orb||a.orbAvailable!=b.orbAvailable||a.detailed!=b.detailed||a.energyHistory!=b.energyHistory||!a.ribbonMotion.sameVisible(b.ribbonMotion)||a.ribbonCents!=b.ribbonCents||a.ribbonWet!=b.ribbonWet||a.renderedCents!=b.renderedCents||a.wet!=b.wet||a.fresh!=b.fresh||a.telemetry.note!=b.telemetry.note||a.telemetry.commandCents!=b.telemetry.commandCents)return false;
     for(auto& p:parameterSchema)if(a.config.get(p.id)!=b.config.get(p.id))return false;
     return true;
 }
