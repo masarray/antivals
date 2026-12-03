@@ -1,6 +1,8 @@
 #include "ui_surface.hpp"
 #include <iostream>
 #include <cwchar>
+#include <chrono>
+#include <algorithm>
 using namespace antivals::ui;
 int main(){
     Surface surface;if(!surface.open()){std::cerr<<"asset open failed\n";return 1;}
@@ -29,6 +31,17 @@ int main(){
     }
     for(int i=0;i<60;++i)state.ribbonMotion.advance(state.orb,state.ribbonCents,state.ribbonWet,trailStep);
     if(!render(L"ui-active.png",1)||!render(L"ui-active-200.png",2))return 1;
+    // Cache-warm active animation measurement, not PNG compression time.
+    Gdiplus::Bitmap bench(width,height,PixelFormat32bppPARGB);
+    std::array<double,120> ms{};
+    for(auto& t:ms){
+        state.ribbonMotion.advance(state.orb,state.ribbonCents,state.ribbonWet,trailStep);
+        const auto start=std::chrono::steady_clock::now();
+        {Gdiplus::Graphics g(&bench);surface.paint(g,state);}
+        t=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
+    }
+    std::sort(ms.begin(),ms.end());
+    std::cout<<"active cached paint median_ms="<<ms[60]<<" p95_ms="<<ms[113]<<" max_ms="<<ms.back()<<'\n';
     // Consecutive native frames of a held vocal-level fixture: identical PCM
     // envelope, distinct temporal trail poses. Not an audio recording.
     for(int i=0;i<24;++i){

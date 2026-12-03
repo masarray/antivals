@@ -100,7 +100,7 @@ public:
     }
     tresult PLUGIN_API canProcessSampleSize(int32 size)override{return size==kSample32?kResultTrue:kResultFalse;}
     tresult PLUGIN_API setupProcessing(ProcessSetup& setup)override{
-        if(setup.symbolicSampleSize!=kSample32||!engine_.prepare(setup.sampleRate))return kResultFalse;
+        if(setup.symbolicSampleSize!=kSample32||!engine_.prepare(setup.sampleRate,liveAuditionDelayMs,true))return kResultFalse;
         tone_.prepare(setup.sampleRate);if(!music_.prepare(setup.sampleRate))return kResultFalse;return AudioEffect::setupProcessing(setup);
     }
     tresult PLUGIN_API setActive(TBool active)override{

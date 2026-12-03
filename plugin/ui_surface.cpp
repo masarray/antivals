@@ -38,7 +38,7 @@ void digits(Graphics& g,Bitmap& atlas,int value,int cx,int top,double glyphScale
     for(std::size_t i=0;i<s.size();++i){int d=s[i]==L'-'?10:s[i]-L'0';crop(g,atlas,{start+int(i)*step,top,w,h},d*24+2,850,18,37);}
 }
 }
-Surface::~Surface(){for(auto& strip:historyStrips_)strip.reset();atlas_.reset();if(stream_)stream_->Release();if(token_)GdiplusShutdown(token_);}
+Surface::~Surface(){staticLayer_.reset();for(auto& strip:historyStrips_)strip.reset();atlas_.reset();if(stream_)stream_->Release();if(token_)GdiplusShutdown(token_);}
 bool Surface::open()noexcept{
     if(atlas_)return true;if(token_)return false;
     GdiplusStartupInput input;if(GdiplusStartup(&token_,&input,nullptr)!=Ok){token_=0;return false;}
@@ -51,6 +51,16 @@ bool Surface::open()noexcept{
     stream_=SHCreateMemStream(bytes,size);if(!stream_)return false;
     try{atlas_=std::make_unique<Bitmap>(stream_);}catch(...){return false;}
     if(atlas_->GetLastStatus()!=Ok||atlas_->GetWidth()!=1080||atlas_->GetHeight()!=900){atlas_.reset();return false;}
+    // Decode the PNG once to a native premultiplied surface, so crop operations
+    // do not repeatedly traverse the encoded image/convert its pixel format.
+    try{
+        auto decoded=std::make_unique<Bitmap>(1080,900,PixelFormat32bppPARGB);
+        if(decoded->GetLastStatus()==Ok){
+            Status result;
+            {Graphics g(decoded.get());g.SetCompositingMode(CompositingModeSourceCopy);result=g.DrawImage(atlas_.get(),Gdiplus::Rect(0,0,1080,900),0,0,1080,900,UnitPixel);}
+            if(result==Ok){atlas_=std::move(decoded);stream_->Release();stream_=nullptr;}
+        }
+    }catch(...){} // original decoded stream remains a safe fallback
     return true;
 }
 void Surface::paintHistory(Graphics& g,const EnergyHistory& history)const{
@@ -76,7 +86,7 @@ void Surface::paintHistory(Graphics& g,const EnergyHistory& history)const{
             0.f,0.f,float(EnergyHistory::columns),1.f,UnitPixel,&attributes);
     g.SetInterpolationMode(previous);
 }
-void Surface::paint(Graphics& g,const EditorState& s)const{
+void Surface::paintStatic(Graphics& g,const EditorState& s)const{
     if(!atlas_)return;
     g.Clear(Color(255,25,23,31));g.SetSmoothingMode(SmoothingModeAntiAlias);
     g.SetInterpolationMode(InterpolationModeHighQualityBilinear);g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
@@ -105,11 +115,58 @@ void Surface::paint(Graphics& g,const EditorState& s)const{
     digits(g,a,int(std::lround(c.get(ParameterId::Amount))),941,174,.85);
     const int sv=int(std::lround(c.get(ParameterId::Sustain)));
     digits(g,a,sv,941,336,sv<=-100?.72:.85);
+
+    const int detected=s.fresh&&s.telemetry.note>=0&&s.telemetry.note<=127?s.telemetry.note:-1;
+    const wchar_t* st[]={L"Off",L"Short",L"Mid",L"Long"};
+    const int selected=int(c.get(ParameterId::Stabilizer));
+    for(int i=0;i<4;++i){if(i==selected)roundFill(g,{24+70*i,506,70,26},Color(255,102,79,139),13);label(g,st[i],24+70*i,504,70,30,12,i==selected?whiteInk:muted);}
+    for(int i=0;i<7;++i){
+        const auto r=whiteKey(i);int n=whiteNotes[i],sprite=(mask&(1<<n))?0:124;
+        if(detected>=0&&detected%12==n)sprite=248;
+        crop(g,a,r,sprite,720,122,112);
+        label(g,notes[n],float(r.x),648,float(r.w),28,15,Color(255,42,34,57));
+    }
+    for(int i=0;i<5;++i){
+        const auto r=blackKey(i);int n=blackNotes[i];
+        crop(g,a,r,(mask&(1<<n))?444:372,720,70,68);
+        label(g,notes[n],float(r.x),585,float(r.w),36,12,whiteInk);
+        if(detected>=0&&detected%12==n){Pen outline(accent,2.f);g.DrawRectangle(&outline,r.x+5,r.y+2,r.w-10,r.h-9);SolidBrush b(accent);g.FillRectangle(&b,r.x+9,r.y+r.h-13,r.w-18,3);}
+    }
+    int count=0;for(int i=0;i<12;++i)count+=(mask>>i)&1;
+    auto n=std::to_wstring(count)+L"/12";label(g,n.c_str(),906,591,152,49,31,Color(255,210,184,255));
+}
+void Surface::paint(Graphics& g,const EditorState& s)const{
+    if(!atlas_)return;
+    Matrix transform;g.GetTransform(&transform);REAL m[6]{};transform.GetElements(m);
+    // The native editor and snapshot harness use positive axis-aligned scale.
+    // Cache at actual device resolution, not a resampled 1x screenshot.
+    const auto w=std::lround(width*m[0]),h=std::lround(height*m[3]);
+    const int detected=s.fresh&&s.telemetry.note>=0&&s.telemetry.note<=127?s.telemetry.note%12:-1;
+    bool changed=!staticValid_||cachedDetected_!=detected;
+    for(const auto& p:parameterSchema)changed|=cachedConfig_.get(p.id)!=s.config.get(p.id);
+    const bool cacheable=m[1]==0&&m[2]==0&&m[0]>0&&m[3]>0&&w>0&&h>0&&w<=4320&&h<=2840;
+    if(cacheable){
+        if(!staticLayer_||staticLayer_->GetWidth()!=w||staticLayer_->GetHeight()!=h){
+            staticLayer_=std::make_unique<Bitmap>(int(w),int(h),PixelFormat32bppPARGB);changed=true;staticValid_=false;
+        }
+        if(staticLayer_->GetLastStatus()==Ok){
+            if(changed){Graphics cached(staticLayer_.get());cached.ScaleTransform(m[0],m[3]);paintStatic(cached,s);
+                cachedConfig_=s.config;cachedDetected_=detected;staticValid_=true;}
+            // Exactly one pixel-aligned copy of the complete opaque background.
+            const auto mode=g.GetCompositingMode();const auto interpolation=g.GetInterpolationMode();
+            g.SetCompositingMode(CompositingModeSourceCopy);g.SetInterpolationMode(InterpolationModeNearestNeighbor);
+            g.DrawImage(staticLayer_.get(),RectF(0,0,float(width),float(height)),0.f,0.f,float(w),float(h),UnitPixel);
+            g.SetCompositingMode(mode);g.SetInterpolationMode(interpolation);
+        }else {staticLayer_.reset();staticValid_=false;paintStatic(g,s);}
+    }else paintStatic(g,s);
+    g.SetSmoothingMode(SmoothingModeAntiAlias);g.SetInterpolationMode(InterpolationModeHighQualityBilinear);g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
+    const auto& c=s.config;const auto src=std::clamp(int(c.get(ParameterId::Source)),0,3);
+    const bool isBypassed=c.get(ParameterId::Bypass)!=0;
     if(s.fresh&&s.effectiveSpeedMs>=0&&!isBypassed){
         const auto text=std::wstring(L"Effective ~")+std::to_wstring(s.effectiveSpeedMs)+L" ms";
         label(g,text.c_str(),39,391,200,23,11,accent);
     }
-    const int detected=s.fresh&&s.telemetry.note>=0&&s.telemetry.note<=127?s.telemetry.note:-1;
+    const int noteDetected=s.fresh&&s.telemetry.note>=0&&s.telemetry.note<=127?s.telemetry.note:-1;
     // One circular radial waveform and its previous poses. Fixed gradient
     // coordinates keep the palette steady while the shape flexes.
     for(int age=int(trailCount)-1;age>=0;--age){
@@ -134,8 +191,8 @@ void Surface::paint(Graphics& g,const EditorState& s)const{
         }
         Pen line(&gradient,ringStroke(unsigned(age)));g.DrawLines(&line,points.data(),int(points.size()));
     }
-    if(detected>=0){
-        const auto note=std::wstring(notes[detected%12])+std::to_wstring(detected/12-1);
+    if(noteDetected>=0){
+        const auto note=std::wstring(notes[noteDetected%12])+std::to_wstring(noteDetected/12-1);
         label(g,note.c_str(),272,240,500,80,65,whiteInk);
         const int value=s.detailed?s.renderedCents:s.telemetry.commandCents;
         auto cents=(value<0?std::wstring(L"\u2212"):value>0?std::wstring(L"+"):std::wstring())+std::to_wstring(std::abs(value))+L" cents";
@@ -160,22 +217,6 @@ void Surface::paint(Graphics& g,const EditorState& s)const{
         label(g,status.c_str(),272,448,500,20,11,s.music.mask?accent:muted);
     }
     paintHistory(g,s.energyHistory);
-    const wchar_t* st[]={L"Off",L"Short",L"Mid",L"Long"};
-    const int selected=int(c.get(ParameterId::Stabilizer));
-    for(int i=0;i<4;++i){if(i==selected)roundFill(g,{24+70*i,506,70,26},Color(255,102,79,139),13);label(g,st[i],24+70*i,504,70,30,12,i==selected?whiteInk:muted);}
-    for(int i=0;i<7;++i){
-        const auto r=whiteKey(i);int n=whiteNotes[i],sprite=(mask&(1<<n))?0:124;
-        if(detected>=0&&detected%12==n)sprite=248;
-        crop(g,a,r,sprite,720,122,112);
-        label(g,notes[n],float(r.x),648,float(r.w),28,15,Color(255,42,34,57));
-    }
-    for(int i=0;i<5;++i){
-        const auto r=blackKey(i);int n=blackNotes[i];
-        crop(g,a,r,(mask&(1<<n))?444:372,720,70,68);
-        label(g,notes[n],float(r.x),585,float(r.w),36,12,whiteInk);
-        if(detected>=0&&detected%12==n){Pen outline(accent,2.f);g.DrawRectangle(&outline,r.x+5,r.y+2,r.w-10,r.h-9);SolidBrush b(accent);g.FillRectangle(&b,r.x+9,r.y+r.h-13,r.w-18,3);}
-    }
-    int count=0;for(int i=0;i<12;++i)count+=(mask>>i)&1;
-    auto n=std::to_wstring(count)+L"/12";label(g,n.c_str(),906,591,152,49,31,Color(255,210,184,255));
+
 }
 }

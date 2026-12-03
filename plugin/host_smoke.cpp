@@ -87,23 +87,53 @@ int main(int argc,char** argv){
  SpeakerArrangement in=SpeakerArr::kMono,out=SpeakerArr::kMono;
  check(audio->setBusArrangements(&in,1,&out,1)==kResultTrue,"mono arrangement");
  in=out=SpeakerArr::kStereo;check(audio->setBusArrangements(&in,1,&out,1)==kResultTrue,"ArSonMix stereo arrangement");
+ SpeakerArrangement disabledAux[]{SpeakerArr::kStereo,SpeakerArr::kEmpty};
+ check(audio->setBusArrangements(disabledAux,2,&out,1)==kResultTrue,"JUCE disabled auxiliary layout");
+ check(component->activateBus(kAudio,kInput,1,false)==kResultOk,"aux disabled");
  ProcessSetup setup{kRealtime,kSample32,256,48000};
  check(audio->setupProcessing(setup)==kResultOk,"setup");
  check(component->activateBus(kAudio,kInput,0,true)==kResultOk,"input activate");
  check(component->activateBus(kAudio,kOutput,0,true)==kResultOk,"output activate");
  check(component->setActive(true)==kResultOk,"active");
  check(audio->setProcessing(true)==kResultOk,"processing");
- check(audio->getLatencySamples()==1152,"latency");
+ check(audio->getLatencySamples()==384,"latency");
  std::array<float,256> input{},output{},rightIn{},rightOut{};
  float* ip[]{input.data(),rightIn.data()};float* op[]{output.data(),rightOut.data()};
  AudioBusBuffers ib{},ob{};ib.numChannels=ob.numChannels=2;ib.channelBuffers32=ip;ob.channelBuffers32=op;
  ParameterChanges changes(1);
  ProcessData data{};data.processMode=kRealtime;data.symbolicSampleSize=kSample32;data.numSamples=256;data.numInputs=data.numOutputs=1;data.inputs=&ib;data.outputs=&ob;data.outputParameterChanges=&changes;
+ // Test reported latency against actual impulse, including the fractional
+ // 44.1k sample rounding. No host buffer/PDC compensation in this harness.
+ for(double rate:{44100.,48000.,96000.}){
+   check(audio->setProcessing(false)==kResultOk&&component->setActive(false)==kResultOk,"PDC stop");
+   ProcessSetup pdcSetup{kRealtime,kSample32,256,rate};
+   check(audio->setupProcessing(pdcSetup)==kResultOk&&component->setActive(true)==kResultOk&&audio->setProcessing(true)==kResultOk,"PDC prepare");
+   const auto latency=static_cast<unsigned>(std::ceil(.008*rate));
+   check(audio->getLatencySamples()==latency,"reported latency");
+   ParameterChanges bypass(1);int32 q{},index{};
+   auto* queue=bypass.addParameterData(static_cast<ParamID>(ParameterId::Amount),q);
+   check(queue&&queue->addPoint(0,0,index)==kResultOk,"dry PDC amount");
+   data.inputParameterChanges=&bypass;data.outputParameterChanges=nullptr;
+   for(unsigned block=0;block<5;++block){
+     input.fill(0);rightIn.fill(0);if(!block){input[0]=.5f;rightIn[0]=-.5f;}
+     check(audio->process(data)==kResultOk,"PDC impulse");
+     data.inputParameterChanges=nullptr;
+     for(unsigned i=0;i<256;++i){const float expected=block*256+i==latency?.5f:0;
+        check(output[i]==expected&&rightOut[i]==-expected,"exact declared PDC impulse");}
+   }
+   std::cout<<"PDC rate="<<rate<<" samples="<<latency<<" exact impulse PASS\n";
+ }
+ check(audio->setProcessing(false)==kResultOk&&component->setActive(false)==kResultOk,"restore rate stop");
+ check(audio->setupProcessing(setup)==kResultOk&&component->setActive(true)==kResultOk&&audio->setProcessing(true)==kResultOk,"restore rate prepare");
+ ParameterChanges defaultAmount(1);int32 aq{},ap{};
+ auto* amount=defaultAmount.addParameterData(static_cast<ParamID>(ParameterId::Amount),aq);
+ check(amount&&amount->addPoint(0,.85,ap)==kResultOk,"restore amount");
+ data.inputParameterChanges=&defaultAmount;data.outputParameterChanges=&changes;
  unsigned packets=0;ui::Telemetry last{};
  for(int block=0;block<188;++block){
   for(int i=0;i<256;++i)input[i]=float(.5*std::sin(2*std::numbers::pi*225*(block*256+i)/48000.));
   for(int i=0;i<256;++i)rightIn[i]=-input[i];
-  changes.clearQueue();check(audio->process(data)==kResultOk,"process");
+  changes.clearQueue();check(audio->process(data)==kResultOk,"process");data.inputParameterChanges=nullptr;
   for(int i=0;i<256;++i)check(std::isfinite(output[i])&&std::isfinite(rightOut[i])&&std::abs(output[i]+rightOut[i])<1e-6,"finite linked anti-phase output");
   for(int32 q=0;q<changes.getParameterCount();++q){
    auto* queue=changes.getParameterData(q);if(queue->getParameterId()!=ui::telemetryId)continue;

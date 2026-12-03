@@ -11,9 +11,10 @@ struct RuntimeObservation {
     bool voiced{};std::uint64_t rendererFaults{};double effectiveSpeedMs{};
 };
 // Single-owner integrated lab. Host/UI must enqueue changes outside this type.
+inline constexpr double liveAuditionDelayMs=8.0;
 class EngineCore {
 public:
-    bool prepare(double rate,double delayMs=24,bool causalHistory=true)noexcept{
+    bool prepare(double rate,double delayMs=liveAuditionDelayMs,bool causalHistory=true)noexcept{
         ready_=pitch_.prepare(rate)&&intent_.prepare(rate)&&renderer_.prepare(rate,delayMs,causalHistory)&&right_.prepare(rate,delayMs,causalHistory);
         rate_=ready_?rate:0;reset();return ready_;
     }

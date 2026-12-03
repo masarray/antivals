@@ -402,7 +402,7 @@ private:
                     if(!self->buffer_||self->buffer_->GetWidth()!=static_cast<UINT>(r.right)||self->buffer_->GetHeight()!=static_cast<UINT>(r.bottom))
                         self->buffer_=std::make_unique<Gdiplus::Bitmap>(r.right,r.bottom,PixelFormat32bppPARGB);
                     {Gdiplus::Graphics off(self->buffer_.get());off.ScaleTransform(float(r.right)/width,float(r.bottom)/height);self->surface_.paint(off,self->state_);self->paintWorkflow(off);self->paintPopup(off);}
-                    Gdiplus::Graphics on(dc);on.DrawImage(self->buffer_.get(),0,0);
+                    Gdiplus::Graphics on(dc);on.SetCompositingMode(Gdiplus::CompositingModeSourceCopy);on.SetInterpolationMode(Gdiplus::InterpolationModeNearestNeighbor);on.DrawImage(self->buffer_.get(),Gdiplus::Rect(0,0,r.right,r.bottom),0,0,r.right,r.bottom,Gdiplus::UnitPixel);
                 }catch(...){FillRect(dc,&r,static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));}
             }EndPaint(window,&ps);return 0;}
         case WM_TIMER:self->refresh();return 0;
