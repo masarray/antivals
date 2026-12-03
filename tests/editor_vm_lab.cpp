@@ -13,6 +13,16 @@ int main(){
     for(int c:{-400,0,400})for(int wet:{0,50,100}){
         auto f=unpackLive(packLive({{64,-24,63},c,wet,65535}));check(f.pitch.note==64&&f.pitch.commandCents==-24&&f.renderedCents==c&&f.wet==wet&&f.serial==65535);
     }
+    OrbCapture cap;cap.reset(48000);OrbLevels aOrb{},bOrb{};
+    for(int i=0;i<2400;++i)cap.push(.001f,-.001f,.1f,-.1f,true);
+    check(decodeOrb(cap.packet(12),12,aOrb)&&!decodeOrb(cap.packet(12),13,bOrb));
+    check(orbMean(aOrb,false)==0&&orbMean(aOrb,true)>.5f);
+    cap.reset(48000);
+    for(int i=0;i<2400;++i){float x=.02f+.5f*float(i/400)/5;cap.push(x,-x,x*.5f,-x*.5f,true);}
+    check(decodeOrb(cap.packet(13),13,bOrb)&&bOrb[0]<bOrb[5]&&orbMean(bOrb,false)>orbMean(bOrb,true));
+    check(smoothOrb(aOrb,bOrb,.016f)&&aOrb[0]<bOrb[0]);
+    for(int j=0;j<orbRings;++j)for(int i=0;i<=orbSegments;++i){auto p=orbPoint(bOrb,j,i,-80,.9f);check(p.x>=272&&p.x<=772&&p.y>=143&&p.y<=449);}
+    const auto p=orbPoint(bOrb,1,0,0,0),q=orbPoint(bOrb,1,orbSegments,0,0);check(p.x==q.x&&p.y==q.y);
     Config defaults;check(std::wstring_view(presetName(defaults))==L"Natural Vocal");
     EditorState a,b;check(same(a,b));b.config.set(ParameterId::Amount,90);check(!same(a,b));
     std::cout<<"VM normalization, telemetry, geometry and scale masks PASS\n";

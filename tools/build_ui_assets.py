@@ -25,7 +25,7 @@ setup=find(root,"musical-setup")
 remove(setup,lambda c:c.tag==tag("text") and c.get("y")=="106")
 remove(setup,lambda c:c.get("id") in ("setup-chevron-0","setup-chevron-3"))
 text(setup,33,106,"Auto · 70–1000 Hz",13,"#aaa3b7");text(setup,537,106,"Lab · 32 ms",13,"#dcd5ec")
-remove(find(root,"pitch-spectrum"),lambda c:c.tag in (tag("text"),tag("circle")))
+remove(find(root,"pitch-spectrum"),lambda c:c.tag in (tag("text"),tag("circle"),tag("path")))
 ticks=[]
 for dial in ("speed","amount","sustain"):
     g=find(root,dial+"-dial");a=[]

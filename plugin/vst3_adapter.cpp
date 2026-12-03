@@ -1,3 +1,4 @@
+#include <bit>
 #include "engine_core.hpp"
 #include "native_editor.hpp"
 #include "../model/editor_vm.hpp"
@@ -89,11 +90,11 @@ public:
         return AudioEffect::setupProcessing(setup);
     }
     tresult PLUGIN_API setActive(TBool active)override{
-        if(active){engine_.reset();telemetrySamples_=0;live_.store(0,std::memory_order_release);}
+        if(active){engine_.reset();telemetrySamples_=0;orb_.reset(processSetup.sampleRate);orbPacket_.store(0,std::memory_order_release);live_.store(0,std::memory_order_release);}
         return AudioEffect::setActive(active);
     }
     tresult PLUGIN_API setProcessing(TBool active)override{
-        if(active){engine_.reset();telemetrySamples_=0;live_.store(0,std::memory_order_release);}
+        if(active){engine_.reset();telemetrySamples_=0;orb_.reset(processSetup.sampleRate);orbPacket_.store(0,std::memory_order_release);live_.store(0,std::memory_order_release);}
         // We implement this lifecycle transition; the SDK default is kNotImplemented.
         return kResultOk;
     }
@@ -175,9 +176,9 @@ public:
                 if(channels_==2){
                     const auto v=engine_.pushStereo(x,y);
                     ob.channelBuffers32[0][i]=v.first;ob.channelBuffers32[1][i]=v.second;
-                    zl&=v.first==0;zr&=v.second==0;
+                    zl&=v.first==0;zr&=v.second==0;orb_.push(x,y,v.first,v.second,true);
                 }else{
-                    const float v=engine_.push(x);ob.channelBuffers32[0][i]=v;zl&=v==0;
+                    const float v=engine_.push(x);ob.channelBuffers32[0][i]=v;zl&=v==0;orb_.push(x,0,v,0,false);
                 }
             }
             ob.silenceFlags=(zl?1u:0u)|(channels_==2&&zr?2u:0u);
@@ -194,6 +195,7 @@ public:
             }
             ui::Telemetry t{note,int(std::lround(o.commandCents)),++telemetrySequence_};
             const auto rendered=int(std::lround(1200*std::log2(std::max(.01,o.renderRatio))));
+            orbPacket_.store(orb_.packet(telemetrySequence_),std::memory_order_release);
             live_.store(ui::packLive({t,rendered,int(std::lround(100*o.wetMix)),telemetrySequence_}),std::memory_order_release);
             if(data.outputParameterChanges){
                 int32 index=0,point=0;auto* queue=data.outputParameterChanges->addParameterData(ui::telemetryId,index);
@@ -209,13 +211,15 @@ public:
             auto response=owned(allocateMessage());if(!response)return kResultFalse;
             response->setMessageID("AntiVals.Live");
             if(response->getAttributes()->setInt("frame",static_cast<int64>(live_.load(std::memory_order_acquire)))!=kResultOk)return kResultFalse;
+            if(response->getAttributes()->setInt("orb",std::bit_cast<int64>(orbPacket_.load(std::memory_order_acquire)))!=kResultOk)return kResultFalse;
             return sendMessage(response);
         }
         return AudioEffect::notify(msg);
     }
 private:
     int32 channels_{2};
-    std::atomic<std::uint64_t> live_{0};
+    std::atomic<std::uint64_t> live_{0},orbPacket_{0};
+    ui::OrbCapture orb_{};
     unsigned telemetrySamples_{},telemetrySequence_{};
     EngineCore engine_{};
     ConfigSnapshot pending_{},applied_{};
@@ -255,20 +259,21 @@ public:
     tresult PLUGIN_API notify(IMessage* msg)override{
         if(msg&&msg->getMessageID()&&std::strcmp(msg->getMessageID(),"AntiVals.Live")==0){
             int64 frame=0;if(msg->getAttributes()->getInt("frame",frame)!=kResultOk||frame<0)return kResultFalse;
+            int64 orb=0;if(msg->getAttributes()->getInt("orb",orb)==kResultOk)orbPacket_.store(std::bit_cast<std::uint64_t>(orb),std::memory_order_release);
             live_.store(static_cast<std::uint64_t>(frame),std::memory_order_release);
             if(frame)setParamNormalized(ui::telemetryId,ui::packTelemetry(ui::unpackLive(static_cast<std::uint64_t>(frame)).pitch));
             return kResultOk;
         }
         return EditController::notify(msg);
     }
-    std::uint64_t poll(){if(getPeer())sendMessageID("AntiVals.Poll");return live_.load(std::memory_order_acquire);}
+    NativeTelemetry poll(){if(getPeer())sendMessageID("AntiVals.Poll");return {live_.load(std::memory_order_acquire),orbPacket_.load(std::memory_order_acquire)};}
     IPlugView* PLUGIN_API createView(FIDString name)override{
         return name&&std::strcmp(name,ViewType::kEditor)==0?createNativeEditor(this):nullptr;
     }
 private:
-    std::atomic<std::uint64_t> live_{0};
+    std::atomic<std::uint64_t> live_{0},orbPacket_{0};
 };
-std::uint64_t requestNativeTelemetry(EditController* c){return static_cast<Controller*>(c)->poll();}
+NativeTelemetry requestNativeTelemetry(EditController* c){return static_cast<Controller*>(c)->poll();}
 }
 using namespace Steinberg;
 using namespace Steinberg::Vst;

@@ -25,8 +25,8 @@ public:
         if(!hwnd_){close();return kResultFalse;}
         const auto result=EditorView::attached(parent,type);
         if(result!=kResultTrue){close();return result;}
-        lastTelemetry_=controller->getParamNormalized(telemetryId);lastPacket_=0;lastLive_=0;state_=EditorState{};
-        refresh(true);SetTimer(hwnd_,1,50,nullptr);
+        lastTelemetry_=controller->getParamNormalized(telemetryId);lastPacket_=0;lastLive_=0;lastPoll_=lastTick_=0;orbTarget_={};state_=EditorState{};
+        refresh(true);SetTimer(hwnd_,1,16,nullptr);
         return result;
     }
     tresult PLUGIN_API removed()override{close();return EditorView::removed();}
@@ -40,7 +40,7 @@ private:
     struct PopupItem {std::wstring title;int value;};
     std::vector<PopupItem> popup_;Rect popupRect_{};int popupKind_{-1},popupHover_{-1},popupRows_{};
     int hoverControl_{-1};
-    std::uint64_t lastLive_{};
+    std::uint64_t lastLive_{};ULONGLONG lastPoll_{},lastTick_{};OrbLevels orbTarget_{};
     Surface surface_;EditorState state_{};std::unique_ptr<Gdiplus::Bitmap> buffer_;
     double lastTelemetry_=0,dragStart_{};ULONGLONG lastPacket_{};int dragY_{};ParameterId drag_{};
     void close(){
@@ -54,18 +54,23 @@ private:
         const auto now=GetTickCount64();
         // Called on UI thread only. No host queue forwarding needed for a
         // connected component/controller. Old output parameter is fallback.
-        const auto live=force?lastLive_:requestNativeTelemetry(controller);
+        const bool poll=!force&&(!lastPoll_||now-lastPoll_>=45);
+        const auto packet=poll?requestNativeTelemetry(controller):NativeTelemetry{};
+        if(poll)lastPoll_=now;
+        const auto live=packet.live;
         if(live&&live!=lastLive_){
             const auto frame=unpackLive(live);lastLive_=live;lastPacket_=now;
             next.telemetry=frame.pitch;next.renderedCents=frame.renderedCents;next.wet=frame.wet;next.serial=frame.serial;next.detailed=true;
             next.history[next.historyHead]=frame.pitch.note>=0?frame.renderedCents:1000;
             next.historyHead=(next.historyHead+1)%next.history.size();next.historyCount=std::min<unsigned>(next.historyCount+1,unsigned(next.history.size()));
-        }else if(!lastLive_){
+        }else if(poll&&!lastLive_){
             const auto value=controller->getParamNormalized(telemetryId);
             if(std::isfinite(value)&&value!=lastTelemetry_){next.telemetry=unpackTelemetry(value);lastTelemetry_=value;lastPacket_=now;next.serial++;next.detailed=false;}
         }
         next.fresh=lastPacket_&&now-lastPacket_<600;
-        if(!next.fresh){next.historyCount=0;next.wet=0;}
+        if(poll&&live){const auto frame=unpackLive(live);if(decodeOrb(packet.orb,frame.serial,orbTarget_))next.orbAvailable=true;}
+        if(!next.fresh){next.historyCount=0;next.wet=0;orbTarget_={};}
+        if(!force){const float dt=lastTick_?float(now-lastTick_)*.001f:.016f;lastTick_=now;smoothOrb(next.orb,orbTarget_,dt);}
         const bool changed=force||!same(next,state_);state_=next;if(changed&&hwnd_)InvalidateRect(hwnd_,nullptr,FALSE);
     }
     void edit(ParameterId id,double normalized,bool oneShot){

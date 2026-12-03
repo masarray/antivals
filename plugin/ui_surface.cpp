@@ -80,21 +80,20 @@ void Surface::paint(Graphics& g,const EditorState& s)const{
     const int sv=int(std::lround(c.get(ParameterId::Sustain)));
     digits(g,a,sv,941,336,sv<=-100?.72:.85);
     const int detected=s.fresh&&s.telemetry.note>=0&&s.telemetry.note<=127?s.telemetry.note:-1;
+    // All signature paths are generated from actual input/output RMS bins.
+    // The SVG atlas retains only the halo; no baked-in waveform remains.
+    for(int j=0;j<orbRings;++j){
+        const bool out=j>=orbRings/2;const float level=orbMean(s.orb,out);
+        if(level<.003f)continue;
+        std::array<PointF,orbSegments+1> points{};
+        for(int i=0;i<=orbSegments;++i){const auto p=orbPoint(s.orb,j,i,float(s.renderedCents),float(s.wet)/100.f);points[i]=PointF(p.x,p.y);}
+        const auto strength=std::clamp(level,0.f,1.f);
+        const int k=j%(orbRings/2);const BYTE alpha=BYTE((55+145*strength)*(.65+.05*k));
+        const BYTE r=out?147:198,gc=out?230:166,b=out?221:255;
+        Pen glow(Color(BYTE(alpha*.12),r,gc,b),4.2f);g.DrawLines(&glow,points.data(),int(points.size()));
+        Pen line(Color(alpha,r,gc,b),1.15f);g.DrawLines(&line,points.data(),int(points.size()));
+    }
     if(detected>=0){
-        // Coalesced pitch data animates a bounded native lens. Geometry follows
-        // the existing signature curves; no animation while signal is absent.
-        const double phase=double(s.serial%120)*.15,energy=s.detailed?double(s.wet)/100.:.35;
-        const double bend=std::clamp(double(s.detailed?s.renderedCents:s.telemetry.commandCents)/100.,-1.,1.);
-        for(int j=0;j<9;++j){
-            std::array<PointF,97> pts{};
-            const double phi=phase+j*.19;
-            for(int i=0;i<=96;++i){
-                const double t=2*std::numbers::pi*i/96.,r=1+.025*(1+energy)*std::sin(4*t+phi);
-                pts[i]=PointF(float(522+205*r*std::cos(t)),float(292+(91+13*energy)*r*std::sin(t)+15*bend*std::sin(2*t+phi)+12*std::sin(t+phi)));
-            }
-            Pen p(Color(BYTE(44+85*energy),BYTE(150+6*j),BYTE(126+5*j),245),1.25f);
-            g.DrawLines(&p,pts.data(),int(pts.size()));
-        }
         const auto note=std::wstring(notes[detected%12])+std::to_wstring(detected/12-1);
         label(g,note.c_str(),272,240,500,80,65,whiteInk);
         auto cents=std::to_wstring(s.detailed?s.renderedCents:s.telemetry.commandCents)+(s.detailed?L" cents applied ratio":L" cents command");
@@ -107,6 +106,7 @@ void Surface::paint(Graphics& g,const EditorState& s)const{
         label(g,isBypassed?L"BYPASSED":s.fresh?L"LISTENING":L"NO TELEMETRY",272,346,500,18,10,muted);
     }
     label(g,L"CORR",323,495,38,39,10,muted);
+    if(s.orbAvailable&&s.fresh){label(g,L"IN",390,421,40,18,10,Color(255,198,166,255));label(g,L"OUT",612,421,40,18,10,accent);}
     if(s.fresh&&s.detailed&&s.historyCount){
         Pen zero(Color(90,140,130,156),1.f);g.DrawLine(&zero,368.f,514.f,971.f,514.f);
         Pen line(Color(230,183,159,248),1.5f);

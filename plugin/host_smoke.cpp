@@ -10,6 +10,8 @@
 #include "base/source/fobject.h"
 #include "../model/editor_vm.hpp"
 #include <array>
+#include <bit>
+#include <cstring>
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
@@ -19,6 +21,23 @@ using namespace Steinberg::Vst;
 using namespace antivals;
 namespace {
 void check(bool ok,const char* msg){if(!ok){std::cerr<<"FAIL: "<<msg<<'\n';std::exit(1);}}
+class OrbRelay final:public FObject,public IConnectionPoint {
+public:
+ IConnectionPoint* peer{};std::uint64_t orb{};unsigned frames{};
+ tresult PLUGIN_API connect(IConnectionPoint* p)override{peer=p;return kResultOk;}
+ tresult PLUGIN_API disconnect(IConnectionPoint*)override{peer=nullptr;return kResultOk;}
+ tresult PLUGIN_API notify(IMessage* msg)override{
+  if(msg&&msg->getMessageID()&&std::strcmp(msg->getMessageID(),"AntiVals.Live")==0){
+   int64 v{};if(msg->getAttributes()->getInt("orb",v)==kResultOk){orb=std::bit_cast<std::uint64_t>(v);++frames;}
+  }
+  return peer?peer->notify(msg):kResultFalse;
+ }
+ OBJ_METHODS(OrbRelay,FObject)
+ DEFINE_INTERFACES
+ DEF_INTERFACE(IConnectionPoint)
+ END_DEFINE_INTERFACES(FObject)
+ REFCOUNT_METHODS(FObject)
+};
 class Handler final:public FObject,public IComponentHandler {
 public:
  int begins{},edits{},ends{};
@@ -50,7 +69,8 @@ int main(int argc,char** argv){
  check(controller->initialize(host.get())==kResultOk,"controller initialize");
  FUnknownPtr<IConnectionPoint> processorPeer(component.get()),controllerPeer(controller.get());
  check(processorPeer&&controllerPeer,"connection point");
- check(processorPeer->connect(controllerPeer)==kResultOk&&controllerPeer->connect(processorPeer)==kResultOk,"connect peers");
+ auto relay=owned(new OrbRelay);relay->connect(controllerPeer);
+ check(processorPeer->connect(relay.get())==kResultOk&&controllerPeer->connect(processorPeer)==kResultOk,"connect peers");
  FUnknownPtr<IAudioProcessor> audio(component.get());check(bool(audio),"processor interface");
  SpeakerArrangement in=SpeakerArr::kMono,out=SpeakerArr::kMono;
  check(audio->setBusArrangements(&in,1,&out,1)==kResultTrue,"mono arrangement");
@@ -124,9 +144,16 @@ int main(int argc,char** argv){
    hardHz=48000.*crossings/observed;
    check(hardHz>=215&&hardHz<=225,"loaded binary audible correction toward 220 Hz");
    check(maxStereoDelta<1e-6,"linked anti-phase stereo hard correction");
-   SendMessageW(child,WM_TIMER,1,0);
+   Sleep(55);SendMessageW(child,WM_TIMER,1,0);
    const auto newPacket=controller->getParamNormalized(ui::telemetryId);
    check(newPacket!=oldPacket&&ui::unpackTelemetry(newPacket).note>=0,"live request response with output queues absent");
+   ui::OrbLevels loud{},quiet{};
+   check(relay->frames>0&&ui::decodeOrb(relay->orb,unsigned(relay->orb>>48),loud)&&ui::orbMean(loud,false)>.5f,"actual PCM input energy");
+   input.fill(0);rightIn.fill(0);
+   for(int j=0;j<30;++j)check(audio->process(data)==kResultOk,"silence drain");
+   Sleep(55);SendMessageW(child,WM_TIMER,1,0);
+   check(ui::decodeOrb(relay->orb,unsigned(relay->orb>>48),quiet)&&ui::orbMean(quiet,false)==0&&ui::orbMean(quiet,true)==0,"actual PCM silence decay");
+   std::cout<<"orb input energy="<<ui::orbMean(loud,false)<<" output energy="<<ui::orbMean(loud,true)<<" silence=0\n";
    // Request/response must work without forwarding output parameter queues.
    check(controllerPeer->notify(nullptr)!=kResultOk,"invalid notification rejected");
    check(controllerPeer->connect(processorPeer)!=kResultOk,"duplicate connection rejected");
@@ -143,7 +170,7 @@ int main(int argc,char** argv){
  const auto user=int(GetGuiResources(GetCurrentProcess(),GR_USEROBJECTS))-int(user0);
  check(gdi<=4&&user<=4,"GUI handle growth after warmup");
  DestroyWindow(parent);controller->setComponentHandler(nullptr);
- controllerPeer->disconnect(processorPeer);processorPeer->disconnect(controllerPeer);
+ controllerPeer->disconnect(processorPeer);processorPeer->disconnect(relay.get());relay->disconnect(controllerPeer);
  audio->setProcessing(false);component->setActive(false);controller->terminate();component->terminate();
  std::cout<<"host smoke: 21 editor cycles, gestures="<<handler->edits<<", telemetry packets="<<packets<<", last note="<<last.note<<", hard corrected Hz="<<hardHz<<", stereo delta="<<maxStereoDelta<<", GDI delta="<<gdi<<", USER delta="<<user<<'\n';
 }
