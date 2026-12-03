@@ -1,5 +1,9 @@
 #define NOMINMAX
 #include <windows.h>
+#include <psapi.h>
+#include <chrono>
+#include <algorithm>
+#include "pluginterfaces/vst/ivstprocesscontext.h"
 #include "public.sdk/source/vst/hosting/module.h"
 #include "public.sdk/source/vst/hosting/hostclasses.h"
 #include "public.sdk/source/vst/hosting/parameterchanges.h"
@@ -8,6 +12,7 @@
 #include "pluginterfaces/vst/ivstmessage.h"
 #include "pluginterfaces/gui/iplugview.h"
 #include "base/source/fobject.h"
+#include "public.sdk/source/common/memorystream.h"
 #include "../model/editor_vm.hpp"
 #include "../tests/music_fixture.hpp"
 #include <array>
@@ -22,6 +27,11 @@ using namespace Steinberg::Vst;
 using namespace antivals;
 namespace {
 void check(bool ok,const char* msg){if(!ok){std::cerr<<"FAIL: "<<msg<<'\n';std::exit(1);}}
+std::uint64_t privateBytes(){
+ PROCESS_MEMORY_COUNTERS_EX m{};m.cb=sizeof(m);
+ check(GetProcessMemoryInfo(GetCurrentProcess(),reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&m),sizeof(m))!=FALSE,"process memory metrics");
+ return static_cast<std::uint64_t>(m.PrivateUsage);
+}
 class OrbRelay final:public FObject,public IConnectionPoint {
 public:
  IConnectionPoint* peer{};std::uint64_t orb{},music{};unsigned frames{};
@@ -83,7 +93,7 @@ int main(int argc,char** argv){
  check(component->activateBus(kAudio,kOutput,0,true)==kResultOk,"output activate");
  check(component->setActive(true)==kResultOk,"active");
  check(audio->setProcessing(true)==kResultOk,"processing");
- check(audio->getLatencySamples()==1536,"latency");
+ check(audio->getLatencySamples()==1152,"latency");
  std::array<float,256> input{},output{},rightIn{},rightOut{};
  float* ip[]{input.data(),rightIn.data()};float* op[]{output.data(),rightOut.data()};
  AudioBusBuffers ib{},ob{};ib.numChannels=ob.numChannels=2;ib.channelBuffers32=ip;ob.channelBuffers32=op;
@@ -104,6 +114,7 @@ int main(int argc,char** argv){
  auto handler=owned(new Handler);check(controller->setComponentHandler(handler.get())==kResultOk,"handler");
  HWND parent=CreateWindowExW(0,L"STATIC",L"AntiVals host smoke",WS_OVERLAPPEDWINDOW,0,0,1120,760,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
  check(parent!=nullptr,"parent HWND");
+ const auto closedBytes=privateBytes();std::uint64_t openBytes=0,afterWarmBytes=0;
  DWORD gdi0=0,user0=0; double hardHz=0,maxStereoDelta=0;
  for(int cycle=0;cycle<21;++cycle){
   auto view=owned(controller->createView(ViewType::kEditor));check(bool(view),"create view");
@@ -111,6 +122,17 @@ int main(int argc,char** argv){
   HWND child=GetWindow(parent,GW_CHILD);check(child!=nullptr,"native child HWND");
   RECT rect{};GetClientRect(child,&rect);check(rect.right==ui::width&&rect.bottom==ui::height,"editor dimensions");
   if(cycle==0){
+   // Time actual native HWND paint (host harness, no physical compositor/audio device).
+   SendMessageW(child,WM_TIMER,1,0);InvalidateRect(child,nullptr,FALSE);SendMessageW(child,WM_PAINT,0,0);
+   openBytes=privateBytes();
+   std::array<double,120> paintMs{};
+   for(auto& ms:paintMs){
+    InvalidateRect(child,nullptr,FALSE);
+    auto start=std::chrono::steady_clock::now();SendMessageW(child,WM_PAINT,0,0);
+    ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
+   }
+   std::sort(paintMs.begin(),paintMs.end());
+   std::cout<<"native paint median_ms="<<paintMs[60]<<" p95_ms="<<paintMs[113]<<" max_ms="<<paintMs.back()<<'\n';
    const auto speed=static_cast<ParamID>(ParameterId::Speed);const auto before=controller->getParamNormalized(speed);
    SendMessageW(child,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(139,295));
    SendMessageW(child,WM_MOUSEMOVE,MK_LBUTTON,MAKELPARAM(139,255));
@@ -127,6 +149,17 @@ int main(int argc,char** argv){
    click(773,30);check(std::abs(controller->getParamNormalized(speed)-before)<1e-9,"B snapshot original");
    click(706,30);check(std::abs(controller->getParamNormalized(speed)-dragged)<1e-9,"A snapshot independent");
    click(740,30);click(773,30);check(std::abs(controller->getParamNormalized(speed)-dragged)<1e-9,"A to B copy");
+   click(706,30);
+   // Save A/B, mutate inactive B, restore saved controller state. Restore
+   // must not issue host edits; active component values remain authoritative.
+   auto saved=owned(new MemoryStream);
+   check(controller->getState(saved)==kResultOk,"save controller A/B");
+   click(773,30);click(420,30);click(420,88);click(706,30);
+   const int gesturesBeforeRestore=handler->edits;
+   check(saved->seek(0,IBStream::kIBSeekSet,nullptr)==kResultOk&&controller->setState(saved)==kResultOk,"restore controller A/B");
+   check(handler->edits==gesturesBeforeRestore,"restore does not automate");
+   SendMessageW(child,WM_TIMER,1,0);click(773,30);
+   check(std::abs(controller->getParamNormalized(speed)-dragged)<1e-9,"restored inactive B snapshot");
    click(706,30);
    SendMessageW(child,WM_LBUTTONDBLCLK,MK_LBUTTON,MAKELPARAM(139,295));
    SendMessageW(child,WM_CHAR,L'-',0);SendMessageW(child,WM_CHAR,L'3',0);SendMessageW(child,WM_CHAR,13,0);
@@ -181,11 +214,12 @@ int main(int argc,char** argv){
   check(view->removed()==kResultTrue,"native remove");
   check(!IsWindow(child)&&!GetWindow(parent,GW_CHILD),"child destroyed");
   view=nullptr;
-  if(cycle==0){gdi0=GetGuiResources(GetCurrentProcess(),GR_GDIOBJECTS);user0=GetGuiResources(GetCurrentProcess(),GR_USEROBJECTS);}
+  if(cycle==0){afterWarmBytes=privateBytes();gdi0=GetGuiResources(GetCurrentProcess(),GR_GDIOBJECTS);user0=GetGuiResources(GetCurrentProcess(),GR_USEROBJECTS);}
  }
  const auto gdi=int(GetGuiResources(GetCurrentProcess(),GR_GDIOBJECTS))-int(gdi0);
  const auto user=int(GetGuiResources(GetCurrentProcess(),GR_USEROBJECTS))-int(user0);
  check(gdi<=4&&user<=4,"GUI handle growth after warmup");
+ std::cout<<"host_private_bytes_closed="<<closedBytes<<" open="<<openBytes<<" after_warm_close="<<afterWarmBytes<<" after_21_closes="<<privateBytes()<<'\n';
  // Exercise the actual optional reference input on the loaded binary.
  check(audio->setProcessing(false)==kResultOk&&component->setActive(false)==kResultOk,"stop for aux configuration");
  check(component->getBusCount(kAudio,kInput)==2,"reference bus advertised");
@@ -220,6 +254,13 @@ int main(int argc,char** argv){
  Sleep(55);SendMessageW(musicChild,WM_TIMER,1,0);
  m=ui::unpackMusic(relay->music);const double guidedHz=48000.*crossings/observed;
  check(m.following&&m.mask==0xab5&&guidedHz>326&&guidedHz<334,"reference governs actual vocal correction");
+ ProcessContext ctx{};ctx.state=ProcessContext::kPlaying;ctx.sampleRate=48000;ctx.projectTimeSamples=sample;data.processContext=&ctx;
+ check(audio->process(data)==kResultOk,"transport initial");
+ ctx.projectTimeSamples+=480000;
+ for(int i=0;i<20;++i){check(audio->process(data)==kResultOk,"seek continuity");ctx.projectTimeSamples+=256;}
+ Sleep(55);SendMessageW(musicChild,WM_TIMER,1,0);
+ m=ui::unpackMusic(relay->music);check(m.routed&&!m.mask&&!m.following,"transport seek invalidation");
+ data.processContext=nullptr;
  data.numInputs=1;
  for(int i=0;i<20;++i)check(audio->process(data)==kResultOk,"reference removed fallback");
  Sleep(55);SendMessageW(musicChild,WM_TIMER,1,0);

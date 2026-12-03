@@ -44,6 +44,7 @@ public:
 private:
     HWND hwnd_{};HMODULE module_{};wchar_t className_[64]{};bool registered_{};
     struct PopupItem {std::wstring title;int value;};
+    std::vector<std::filesystem::path> userPresets_;
     std::vector<PopupItem> popup_;Rect popupRect_{};int popupKind_{-1},popupHover_{-1},popupRows_{};
     int hoverControl_{-1};
     Config dragBefore_{};ParameterId numericId_{};std::string numeric_;bool numericReplace_{},numericError_{};
@@ -108,7 +109,10 @@ private:
         if(gesture)controller->endEdit(tag);
     }
     void applyConfig(const Config& c){
+        FUnknownPtr<IComponentHandler2> group(controller->getComponentHandler());
+        const bool grouped=group&&group->startGroupEdit()==kResultOk;
         for(const auto& p:parameterSchema)send(p.id,normalize(p.id,c.get(p.id)),true);
+        if(grouped)group->finishGroupEdit();
         refresh(true);
     }
     void transaction(const Config& c){
@@ -129,13 +133,42 @@ private:
         finishDrag();Config c;const bool ok=redo?workflow().redo(currentConfig(),c):workflow().undo(currentConfig(),c);
         if(ok)applyConfig(c);
     }
-    void chooseSlot(unsigned slot){finishDrag();const auto c=workflow().select(slot,currentConfig());applyConfig(c);}
+    void chooseSlot(unsigned slot){finishDrag();const auto old=workflow().active();const auto c=workflow().select(slot,currentConfig());applyConfig(c);if(old!=workflow().active())controller->setDirty(true);}
+    static std::filesystem::path presetDirectory(){
+        wchar_t base[MAX_PATH]{};
+        const auto count=GetEnvironmentVariableW(L"LOCALAPPDATA",base,MAX_PATH);
+        if(!count||count>=MAX_PATH)return {};
+        auto dir=std::filesystem::path(base)/L"ArSonMiX"/L"AntiVals"/L"Presets";
+        std::error_code ec;std::filesystem::create_directories(dir,ec);
+        return ec?std::filesystem::path{}:dir;
+    }
+    void scanPresets(){
+        userPresets_.clear();
+        try{
+            const auto directory=presetDirectory();if(directory.empty())return;
+            std::error_code ec;unsigned visited=0;
+            for(std::filesystem::directory_iterator it(directory,ec),end;!ec&&it!=end&&visited<512;it.increment(ec),++visited){
+                std::error_code entryError;
+                if(it->is_regular_file(entryError)&&!entryError&&_wcsicmp(it->path().extension().c_str(),L".avpreset")==0)userPresets_.push_back(it->path());
+            }
+            std::sort(userPresets_.begin(),userPresets_.end(),[](const auto& a,const auto& b){return _wcsicmp(a.filename().c_str(),b.filename().c_str())<0;});
+            if(userPresets_.size()>12)userPresets_.resize(12);
+        }catch(...){userPresets_.clear();}
+    }
+    bool loadPreset(const std::filesystem::path& file){
+        std::ifstream in(file,std::ios::binary);std::array<char,4097> bytes{};
+        if(!in)return false;
+        in.read(bytes.data(),bytes.size());Config c;
+        if(in.bad()||in.gcount()>4096||!decodePreset(std::string_view(bytes.data(),static_cast<std::size_t>(in.gcount())),c))return false;
+        transaction(c);return true;
+    }
     void presetFile(bool save){
         finishDrag();dismiss();
         wchar_t path[MAX_PATH]{};
         OPENFILENAMEW dialog{};dialog.lStructSize=sizeof(dialog);dialog.hwndOwner=hwnd_;
         dialog.lpstrFilter=L"AntiVals preset (*.avpreset)\0*.avpreset\0All files\0*.*\0\0";
         dialog.lpstrFile=path;dialog.nMaxFile=MAX_PATH;dialog.lpstrDefExt=L"avpreset";
+        std::filesystem::path directory;try{directory=presetDirectory();}catch(...){}if(!directory.empty())dialog.lpstrInitialDir=directory.c_str();
         dialog.Flags=OFN_NOCHANGEDIR|OFN_PATHMUSTEXIST|(save?OFN_OVERWRITEPROMPT:OFN_FILEMUSTEXIST);
         if(!(save?GetSaveFileNameW(&dialog):GetOpenFileNameW(&dialog)))return;
         bool ok=false;
@@ -151,11 +184,7 @@ private:
                     if(ok)ok=MoveFileExW(tmp,path,MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)!=FALSE;
                     if(!ok)DeleteFileW(tmp);
                 }
-            }else{
-                std::ifstream in(file,std::ios::binary);std::array<char,4097> bytes{};
-                if(in){in.read(bytes.data(),bytes.size());Config c;
-                    if(!in.bad()&&in.gcount()<=4096&&decodePreset(std::string_view(bytes.data(),static_cast<std::size_t>(in.gcount())),c)){transaction(c);ok=true;}}
-            }
+            }else ok=loadPreset(file);
         }catch(...){ok=false;}
         if(!ok)MessageBoxW(hwnd_,save?L"Could not save preset.":L"Invalid or unreadable AntiVals preset. No settings changed.",L"AntiVals",MB_OK|MB_ICONWARNING);
     }
@@ -241,7 +270,12 @@ private:
         if(type==1){popup_.push_back({L"Chromatic",4095});for(int m=0;m<2;++m)for(int i=0;i<12;++i)popup_.push_back({std::wstring(notes[i])+(m?L" Minor":L" Major"),scaleMask(i,m!=0)});}
         if(type==2){for(int i:{400,415,430,432,440,442,444,460,480})popup_.push_back({std::to_wstring(i)+L" Hz",i});}
         if(type==3){popup_.push_back({L"Exact MIDI note",1});if(state_.fresh&&state_.music.mask)popup_.push_back({L"Apply detected scale",2});}
-        if(type==4)for(int i=0;i<int(vocalPresets.size());++i)popup_.push_back({vocalPresets[i].name,i});
+        if(type==4){
+            for(int i=0;i<int(vocalPresets.size());++i)popup_.push_back({vocalPresets[i].name,i});
+            scanPresets();
+            for(unsigned i=0;i<userPresets_.size();++i)popup_.push_back({L"User: "+userPresets_[i].stem().wstring(),100+int(i)});
+            popup_.push_back({L"Browse user presets...",-1});
+        }
         popupRows_=type==1?13:int(popup_.size());
         const int w=type==1?304:std::max(200,anchor.w);
         popupRect_={std::min(anchor.x,width-w-10),anchor.y+anchor.h+4,w,8+24*popupRows_};
@@ -260,7 +294,7 @@ private:
         case 1:return value==int(state_.config.get(ParameterId::ManualMask));
         case 2:return value==int(std::lround(state_.config.get(ParameterId::Reference)));
         case 3:return value==1&&state_.config.get(ParameterId::ExactMidi)!=0;
-        case 4:return std::wstring(presetName(state_.config))==popup_[i].title;
+        case 4:return value>=0&&value<int(vocalPresets.size())&&std::wstring(presetName(state_.config))==popup_[i].title;
         default:return false;}
     }
     void choose(int index){
@@ -271,14 +305,20 @@ private:
         if(kind==2)edit(ParameterId::Reference,normalize(ParameterId::Reference,value),true);
         if(kind==3&&value==1)edit(ParameterId::ExactMidi,state_.config.get(ParameterId::ExactMidi)?0.:1.,true);
         if(kind==3&&value==2&&state_.fresh&&state_.music.mask)edit(ParameterId::ManualMask,normalize(ParameterId::ManualMask,state_.music.mask),true);
-        if(kind==4){const auto& p=vocalPresets[value];auto c=currentConfig();c.set(ParameterId::Speed,p.speed);c.set(ParameterId::HardLead,0);c.set(ParameterId::Amount,p.amount);c.set(ParameterId::Sustain,p.sustain);c.set(ParameterId::Stabilizer,p.stabilizer);transaction(c);}
+        if(kind==4&&value==-1){presetFile(false);return;}
+        if(kind==4&&value>=100){
+            bool ok=false;try{const auto i=static_cast<unsigned>(value-100);if(i<userPresets_.size())ok=loadPreset(userPresets_[i]);}catch(...){}
+            if(!ok)MessageBoxW(hwnd_,L"Invalid or unreadable preset. No settings changed.",L"AntiVals",MB_OK|MB_ICONWARNING);
+            return;
+        }
+        if(kind==4&&value>=0&&value<int(vocalPresets.size())){const auto& p=vocalPresets[value];auto c=currentConfig();c.set(ParameterId::Speed,p.speed);c.set(ParameterId::HardLead,0);c.set(ParameterId::Amount,p.amount);c.set(ParameterId::Sustain,p.sustain);c.set(ParameterId::Stabilizer,p.stabilizer);transaction(c);}
     }
     void paintPopup(Gdiplus::Graphics& g){
         if(popupKind_<0)return;
         using namespace Gdiplus;
         const auto r=popupRect_;SolidBrush shadow(Color(115,0,0,0)),bg(Color(255,35,31,44)),active(Color(255,82,65,111)),hover(Color(255,57,49,74)),ink(Color(255,232,226,241)),muted(Color(255,178,164,205));Pen edge(Color(255,102,87,126),1);
         g.FillRectangle(&shadow,r.x+4,r.y+5,r.w,r.h);g.FillRectangle(&bg,r.x,r.y,r.w,r.h);g.DrawRectangle(&edge,r.x,r.y,r.w,r.h);
-        Font font(L"Segoe UI",13,FontStyleRegular,UnitPixel);StringFormat fmt;fmt.SetLineAlignment(StringAlignmentCenter);fmt.SetFormatFlags(StringFormatFlagsNoWrap);
+        Font font(L"Segoe UI",13,FontStyleRegular,UnitPixel);StringFormat fmt;fmt.SetLineAlignment(StringAlignmentCenter);fmt.SetFormatFlags(StringFormatFlagsNoWrap);fmt.SetTrimming(StringTrimmingEllipsisCharacter);
         const int w=popupKind_==1?r.w/2:r.w;
         for(int i=0;i<int(popup_.size());++i){
             const int x=r.x+(i/popupRows_)*w,y=r.y+4+(i%popupRows_)*24;
@@ -291,7 +331,7 @@ private:
         SetFocus(hwnd_);endNumeric(false);tip_=nullptr;auto [px,py]=logical(x,y);if(popupKind_>=0){const auto hit=menuHit(px,py);if(hit>=0){choose(hit);return;}dismiss();}auto id=dialAt(px,py);
         if(undoButton.contains(px,py)){historyAction(false);return;}if(redoButton.contains(px,py)){historyAction(true);return;}
         if(aButton.contains(px,py)||bButton.contains(px,py)){chooseSlot(bButton.contains(px,py)?1:0);return;}
-        if(copyButton.contains(px,py)){workflow().copyToOther(currentConfig());return;}
+        if(copyButton.contains(px,py)){workflow().copyToOther(currentConfig());controller->setDirty(true);return;}
         if(openPresetButton.contains(px,py)||savePresetButton.contains(px,py)){presetFile(savePresetButton.contains(px,py));return;}
         if(static_cast<unsigned>(id)){dragBefore_=currentConfig();drag_=id;dragStart_=normalize(id,state_.config.get(id));dragY_=int(py);controller->beginEdit(static_cast<ParamID>(id));SetCapture(hwnd_);return;}
         if(source.contains(px,py)){menu(0,source);return;}

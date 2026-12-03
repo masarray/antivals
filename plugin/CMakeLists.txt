@@ -38,4 +38,4 @@ endif()
 
 add_executable(host_smoke host_smoke.cpp "${ANTIVALS_VST3_SDK}/public.sdk/source/vst/hosting/module_win32.cpp")
 target_compile_features(host_smoke PRIVATE cxx_std_20)
-target_link_libraries(host_smoke PRIVATE sdk_hosting user32 shell32 ole32)
+target_link_libraries(host_smoke PRIVATE sdk_hosting user32 shell32 ole32 psapi)

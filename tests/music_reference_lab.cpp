@@ -41,5 +41,13 @@ int main(){
     std::mt19937 rng(42);std::uniform_real_distribution<float> noise(-.5f,.5f);
     ref.reset();for(int i=0;i<48000*6;++i){const float x=noise(rng);ref.push(x,-x,true,i+1);check(ref.latest().mask==0,"noise abstains");}
     ref.reset();for(int i=0;i<48000*6;++i){float x=float(.5*std::sin(2*std::numbers::pi*440*i/48000.));ref.push(x,0,false,i+1);check(ref.latest().mask==0,"isolated tone abstains");}
+    for(double tuning:{400.,432.,460.,480.}){
+        check(ref.prepare(48000),"retune prepare");
+        for(int i=0;i<48000*6;++i)ref.push(test::backingSample(48000,0,i,tuning),0,false,i+1,tuning);
+        check(ref.latest().mask==diatonicMask(0),"concert reference tuning");
+        const auto before=ref.epoch();
+        ref.push(0,0,false,48000*6+1,440.);
+        check(ref.latest().mask==0&&ref.epoch()!=before,"tuning invalidates old mask");
+    }
     std::cout<<"music_cases="<<qualified<<" max_acquisition_s="<<worstAcquisition<<" stereo anti-phase/mono/abstention/epoch PASS; bytes="<<sizeof(ref)<<'\n';
 }

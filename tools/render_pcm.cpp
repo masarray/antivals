@@ -11,10 +11,12 @@
 // Little endian PCM16 mono stdin, float32 little endian stdout, latency trimmed.
 // No hidden clipping. File I/O is outside the callback core.
 int main(int argc,char** argv){
-    if(argc!=2){std::cerr<<"Usage: render_pcm RATE < input.s16le > output.f32le\n";return 2;}
+    if(argc!=2&&argc!=3){std::cerr<<"Usage: render_pcm RATE [DELAY_MS] < input.s16le > output.f32le\n";return 2;}
     const std::string_view a(argv[1]);int rate=0;const auto parsed=std::from_chars(a.data(),a.data()+a.size(),rate);
+    double ms=24;
+    if(argc==3){const std::string_view delay(argv[2]);const auto p=std::from_chars(delay.data(),delay.data()+delay.size(),ms);if(p.ec!=std::errc{}||p.ptr!=delay.data()+delay.size())return 2;}
     antivals::EngineCore e;
-    if(parsed.ec!=std::errc{}||parsed.ptr!=a.data()+a.size()||!e.prepare(rate))return 2;
+    if(parsed.ec!=std::errc{}||parsed.ptr!=a.data()+a.size()||!e.prepare(rate,ms,ms<32))return 2;
 #ifdef _WIN32
     if(_setmode(_fileno(stdin),_O_BINARY)==-1||_setmode(_fileno(stdout),_O_BINARY)==-1)return 2;
 #endif

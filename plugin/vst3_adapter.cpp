@@ -8,6 +8,7 @@
 #include "public.sdk/source/main/pluginfactory.h"
 #include "pluginterfaces/vst/ivstparameterchanges.h"
 #include "pluginterfaces/vst/ivstevents.h"
+#include "pluginterfaces/vst/ivstprocesscontext.h"
 #include "pluginterfaces/base/ustring.h"
 #include "base/source/fstreamer.h"
 #include <array>
@@ -101,11 +102,11 @@ public:
         tone_.prepare(setup.sampleRate);if(!music_.prepare(setup.sampleRate))return kResultFalse;return AudioEffect::setupProcessing(setup);
     }
     tresult PLUGIN_API setActive(TBool active)override{
-        if(active){resetMusic();tone_.cancel();audition_.store(0,std::memory_order_release);engine_.reset();telemetrySamples_=0;orb_.reset(processSetup.sampleRate);orbPacket_.store(0,std::memory_order_release);live_.store(0,std::memory_order_release);}
+        if(active){transportSeen_=wasPlaying_=false;resetMusic();tone_.cancel();audition_.store(0,std::memory_order_release);engine_.reset();telemetrySamples_=0;orb_.reset(processSetup.sampleRate);orbPacket_.store(0,std::memory_order_release);live_.store(0,std::memory_order_release);}
         return AudioEffect::setActive(active);
     }
     tresult PLUGIN_API setProcessing(TBool active)override{
-        if(active){resetMusic();tone_.cancel();audition_.store(0,std::memory_order_release);engine_.reset();telemetrySamples_=0;orb_.reset(processSetup.sampleRate);orbPacket_.store(0,std::memory_order_release);live_.store(0,std::memory_order_release);}
+        if(active){transportSeen_=wasPlaying_=false;resetMusic();tone_.cancel();audition_.store(0,std::memory_order_release);engine_.reset();telemetrySamples_=0;orb_.reset(processSetup.sampleRate);orbPacket_.store(0,std::memory_order_release);live_.store(0,std::memory_order_release);}
         // We implement this lifecycle transition; the SDK default is kNotImplemented.
         return kResultOk;
     }
@@ -126,6 +127,17 @@ public:
     }
     tresult PLUGIN_API process(ProcessData& data)override{
         if(data.numSamples<0||data.symbolicSampleSize!=kSample32)return kResultFalse;
+        // Project timeline is used only to invalidate musical context. The
+        // vocal PCM clock and latency remain continuous across transport edits.
+        if(data.processContext){
+            const auto& ctx=*data.processContext;
+            const bool playing=(ctx.state&ProcessContext::kPlaying)!=0;
+            if(transportSeen_&&((wasPlaying_&&!playing)||(playing&&wasPlaying_&&ctx.projectTimeSamples!=expectedProjectSample_))){
+                resetMusic();engine_.midi().reset();
+            }
+            transportSeen_=true;wasPlaying_=playing;
+            expectedProjectSample_=ctx.projectTimeSamples+data.numSamples;
+        }else transportSeen_=false;
         bool changed=false;Config restored;std::uint64_t rev=0;bool restoredState=false;
         if(pending_.revision()!=consumed_.load()&&pending_.read(restored,rev)){
             for(auto& p:parameterSchema)engine_.set(p.id,restored.get(p.id));
@@ -197,11 +209,12 @@ public:
                 if(routed){
                     const auto source=static_cast<SourceMode>(static_cast<int>(engine_.config().get(ParameterId::Source)));
                     const bool requested=source==SourceMode::Listen||source==SourceMode::FollowMusic;
-                    const bool supported=std::abs(engine_.config().get(ParameterId::Reference)-440.)<=5.;
+                    const double reference=engine_.config().get(ParameterId::Reference);
+                    const bool supported=true;
                     const bool enabled=requested&&supported;
                     if(enabled!=musicRunning_){resetMusic();musicRunning_=enabled;}
                     musicRouted_=true;musicSupported_=supported;
-                    if(enabled&&music_.push(ml?ml[i]:0.f,mr?mr[i]:0.f,auxChannels_==2,engine_.latest().sample+1)){
+                    if(enabled&&music_.push(ml?ml[i]:0.f,mr?mr[i]:0.f,auxChannels_==2,engine_.latest().sample+1,reference)){
                         engine_.setMusic(music_.latest(),music_.epoch());
                     }
                 }
@@ -260,6 +273,7 @@ private:
     void resetMusic()noexcept{music_.reset();engine_.setMusic({},0);musicRunning_=musicRouted_=false;musicPacket_.store(0,std::memory_order_release);}
     int32 channels_{2},auxChannels_{2};
     std::atomic<bool> auxActive_{false};std::atomic<unsigned> auxRevision_{0};unsigned seenAuxRevision_{};
+    bool transportSeen_{},wasPlaying_{};int64 expectedProjectSample_{};
     MusicReference music_{};bool musicRunning_{},musicRouted_{},musicSupported_{true};
     std::atomic<std::uint64_t> live_{0},orbPacket_{0},musicPacket_{0};
     ui::OrbCapture orb_{};
@@ -294,6 +308,26 @@ public:
         }
         parameters.addParameter(STR16("Pitch Observation"),nullptr,0,0,ParameterInfo::kIsReadOnly|ParameterInfo::kIsHidden,ui::telemetryId);
         return kResultOk;
+    }
+    tresult PLUGIN_API getState(IBStream* stream)override{
+        if(!stream)return kResultFalse;
+        Config current;
+        for(const auto& p:parameterSchema)if(!current.set(p.id,plain(p,getParamNormalized(static_cast<ParamID>(p.id)))))return kResultFalse;
+        const auto s=workflow_.save(current);
+        IBStreamer io(stream,kLittleEndian);
+        if(!io.writeInt32(0x41565731)||!io.writeInt32(static_cast<int32>(s.active)))return kResultFalse;
+        for(const auto& slot:s.slots)for(const auto& p:parameterSchema)if(!io.writeDouble(slot.get(p.id)))return kResultFalse;
+        return kResultOk;
+    }
+    tresult PLUGIN_API setState(IBStream* stream)override{
+        if(!stream)return kResultFalse;
+        IBStreamer io(stream,kLittleEndian);int32 magic{},active{};
+        if(!io.readInt32(magic)||magic!=0x41565731||!io.readInt32(active)||active<0||active>1)return kResultFalse;
+        ui::Workflow::Saved saved;saved.active=static_cast<unsigned>(active);
+        for(auto& slot:saved.slots)for(const auto& p:parameterSchema){double v{};if(!io.readDouble(v)||!slot.set(p.id,v))return kResultFalse;}
+        // Component state is authoritative. Controller restore does not send
+        // host edits or override processor parameters.
+        return workflow_.restore(saved)?kResultOk:kResultFalse;
     }
     tresult PLUGIN_API setComponentState(IBStream* stream)override{
         Config c;if(!readConfig(stream,c))return kResultFalse;

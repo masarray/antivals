@@ -37,6 +37,18 @@ public:
         entries_[size_++]={before,after};cursor_=size_;
         observed_=after;slots_[active_]=after;
     }
+    // Persist only A/B user intent, not transient undo history or observations.
+    struct Saved {std::array<Config,2> slots{};unsigned active{};};
+    Saved save(const Config& current)const noexcept{
+        Saved s{slots_,active_};
+        if(!initialized_)s.slots[0]=s.slots[1]=current;
+        s.slots[s.active]=current;return s;
+    }
+    bool restore(const Saved& s)noexcept{
+        if(s.active>1)return false;
+        slots_=s.slots;active_=s.active;observed_=slots_[active_];
+        initialized_=true;size_=cursor_=0;return true;
+    }
     bool canUndo()const noexcept{return cursor_>0;}
     bool canRedo()const noexcept{return cursor_<size_;}
     unsigned active()const noexcept{return active_;}
@@ -58,6 +70,7 @@ inline bool parseNumber(std::string_view s,ParameterId id,double& out)noexcept{
     const unsigned index=static_cast<unsigned>(id);
     if(index<1||index>parameterSchema.size()||s.empty()||s.size()>32)return false;
     if(s.front()=='+')s.remove_prefix(1);
+    if(s.empty())return false;
     double v{};const auto r=std::from_chars(s.data(),s.data()+s.size(),v,std::chars_format::general);
     if(r.ec!=std::errc{}||r.ptr!=s.data()+s.size())return false;
     Config tmp;if(!tmp.set(id,v))return false;out=v;return true;

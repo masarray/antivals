@@ -13,8 +13,8 @@ struct RuntimeObservation {
 // Single-owner integrated lab. Host/UI must enqueue changes outside this type.
 class EngineCore {
 public:
-    bool prepare(double rate)noexcept{
-        ready_=pitch_.prepare(rate)&&intent_.prepare(rate)&&renderer_.prepare(rate)&&right_.prepare(rate);
+    bool prepare(double rate,double delayMs=24,bool causalHistory=true)noexcept{
+        ready_=pitch_.prepare(rate)&&intent_.prepare(rate)&&renderer_.prepare(rate,delayMs,causalHistory)&&right_.prepare(rate,delayMs,causalHistory);
         rate_=ready_?rate:0;reset();return ready_;
     }
     void reset()noexcept{

@@ -150,7 +150,7 @@ void Surface::paint(Graphics& g,const EditorState& s)const{
     if(src==1||src==2){
         std::wstring status;
         if(!s.fresh||!s.music.routed)status=L"Music reference not routed";
-        else if(!s.music.supported)status=L"Music reference: A4 near 440 Hz required";
+        else if(!s.music.supported)status=L"Music reference unavailable";
         else if(!s.music.mask)status=L"Analyzing music / manual fallback";
         else {
             const int root=majorRootForMask(int(s.music.mask));

@@ -69,6 +69,60 @@ int main(){
         const auto measured=pitch(output,48000,hz*.94);
         std::cout<<"delay_candidate_ms="<<ms<<" hz="<<hz<<" wet_pct="<<100.*wet/12000<<" cents_error="<<1200*std::log2(measured/(hz*.94))<<" faults="<<r.faults()<<'\n';
     }
+    // Full range and both shift directions, fixed 24ms candidate. 8ms is
+    // measured separately; it is not automatically exposed as Live mode.
+    for(double ms:{8.,24.})for(int rate:{44100,48000,96000})for(double hz:{70.,80.,110.,220.,440.,1000.})for(double ratio:{.84,.94,1.19}){
+        check(r.prepare(rate,ms,true)&&loud.prepare(rate,ms,true),"causal prepare");
+        std::vector<float> pcm(rate/2),dry(pcm.size());unsigned wet=0;double gain=0;
+        for(int i=0;i<int(pcm.size());++i){
+            const auto p=2*std::numbers::pi*hz*i/rate;
+            const float x=float(.5*std::sin(p)+.15*std::sin(2*p)+.08*std::sin(3*p));dry[i]=x;
+            pcm[i]=r.push(x,hz,ratio,true);const float y=loud.push(4*x,hz,ratio,true);
+            check(std::isfinite(pcm[i])&&std::isfinite(y),"causal finite");
+            gain=std::max(gain,std::abs(double(y)-4*pcm[i]));
+            if(i>=rate/4&&r.mix()>.95)++wet;
+        }
+        const auto output=std::span<const float>(pcm).subspan(rate/4,rate/10);
+        const auto measured=pitch(output,rate,hz*ratio);
+        const auto cents=std::abs(1200*std::log2(measured/(hz*ratio)));
+        const auto coverage=100.*wet/(pcm.size()-rate/4);
+        const auto db=std::abs(20*std::log10(rms(output)/rms(std::span<const float>(dry).subspan(rate/4,rate/10))));
+        std::cout<<"causal_ms="<<ms<<" rate="<<rate<<" hz="<<hz<<" ratio="<<ratio<<" wet_pct="<<coverage<<" cents="<<cents<<" rms_db="<<db<<" faults="<<r.faults()<<" historical="<<r.historicalGrains()<<'\n';
+        check(gain<1e-6&&r.faults()==0&&loud.faults()==0,"causal gain and read bounds");
+        if(ms==24)check(coverage>99&&cents<40&&db<3,"24ms admission");
+    }
+    // Independent waveform measurement on a synthetic FM vocal. Count
+    // positive zero crossings in matched periods; fit 6Hz modulation after
+    // exact declared latency alignment. Report acoustic evidence separately
+    // from the previous note-intent-only vibrato test.
+    for(double ms:{24.,32.}){
+        EngineCore natural;check(natural.prepare(48000,ms,ms<32),"vibrato prepare");
+        natural.set(ParameterId::ManualMask,1<<9);natural.set(ParameterId::Speed,45);
+        natural.set(ParameterId::Amount,100);natural.set(ParameterId::Sustain,-60);
+        std::vector<float> in(48000*3),out(in.size());double phase=0;
+        for(int i=0;i<int(in.size());++i){
+            const auto time=i/48000.;
+            phase+=2*std::numbers::pi*220*std::exp2((30+35*std::sin(2*std::numbers::pi*6*time))/1200)/48000;
+            in[i]=float(.5*std::sin(phase)+.12*std::sin(2*phase));out[i]=natural.push(in[i]);
+            check(std::isfinite(out[i]),"vibrato finite");
+        }
+        const auto measure=[](std::span<const float> pcm){
+            double previous=-1,mean=0,s=0,c=0;unsigned count=0;
+            for(unsigned i=1;i<pcm.size();++i)if(pcm[i-1]<=0&&pcm[i]>0){
+                const double crossing=i-1-pcm[i-1]/double(pcm[i]-pcm[i-1]);
+                if(previous>=0&&crossing-previous>120&&crossing-previous<350){
+                    const double time=(previous+crossing)*.5/48000;
+                    const double cents=1200*std::log2(48000/(crossing-previous)/220);
+                    mean+=cents;s+=cents*std::sin(2*std::numbers::pi*6*time);c+=cents*std::cos(2*std::numbers::pi*6*time);++count;
+                }previous=crossing;
+            }
+            return std::pair{count?mean/count:1e9,count?2*std::hypot(s,c)/count:0};
+        };
+        const auto x=measure(std::span<const float>(in).subspan(48000,48000));
+        const auto y=measure(std::span<const float>(out).subspan(48000+natural.latency(),48000));
+        std::cout<<"acoustic_vibrato_delay_ms="<<ms<<" input_center_cents="<<x.first<<" output_center_cents="<<y.first<<" input_mod_cents="<<x.second<<" output_mod_cents="<<y.second<<" retention="<<y.second/std::max(x.second,1e-9)<<" faults="<<natural.latest().rendererFaults<<'\n';
+        check(natural.latest().rendererFaults==0&&x.second>25&&x.second<45&&std::isfinite(y.first)&&y.first<1e8,"acoustic vibrato measurement");
+    }
     EngineCore e,f;check(e.prepare(48000)&&f.prepare(48000),"engine prepare");
     check(e.set(ParameterId::Speed,0)&&e.set(ParameterId::Amount,100)&&e.set(ParameterId::ManualMask,1<<9),"hard preset");
     std::vector<float> stereo(48000);

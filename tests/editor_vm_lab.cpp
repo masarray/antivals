@@ -1,5 +1,6 @@
 #include "../model/editor_vm.hpp"
 #include "../model/workflow.hpp"
+#include "../model/session_groups.hpp"
 #include "../core/reference_tone.hpp"
 #include <cstdlib>
 #include <iostream>
@@ -74,6 +75,9 @@ int main(){
     check(equalConfig(work.select(1,after),before));work.commit(before,third);
     check(equalConfig(work.select(0,third),after));work.copyToOther(after);
     check(equalConfig(work.select(1,after),after));
+    const auto persisted=work.save(after);Workflow reloaded;check(reloaded.restore(persisted));
+    check(reloaded.active()==work.active()&&equalConfig(reloaded.select(1-reloaded.active(),after),after));
+    auto invalid=persisted;invalid.active=2;check(!reloaded.restore(invalid));
     work.commit(after,third);work.observe(before);check(!work.canUndo()&&!work.canRedo());
     for(int i=0;i<80;++i){Config next=before;next.set(ParameterId::Speed,i);work.commit(before,next);before=next;}
     int undos=0;while(work.undo(before,loaded)){before=loaded;++undos;}check(undos==32);
@@ -85,6 +89,17 @@ int main(){
     check(decodePreset(legacy,loaded)&&loaded.get(ParameterId::HardLead)==0);
     double number{};check(parseNumber("-65.5",ParameterId::Sustain,number)&&number==-65.5);
     check(!parseNumber("12ms",ParameterId::Speed,number)&&!parseNumber("201",ParameterId::Speed,number));
+    SessionGroups sessionA,sessionB;Config member,leader;
+    leader.set(ParameterId::Speed,3);leader.set(ParameterId::ManualMask,0xab5);leader.set(ParameterId::Bypass,1);leader.set(ParameterId::Source,2);
+    member.set(ParameterId::Source,3);std::uint64_t seen=0;
+    check(sessionA.publish(1,leader)==1&&sessionA.publish(1,leader)==1);
+    check(sessionA.receive(1,seen,member)&&seen==1&&member.get(ParameterId::Speed)==3&&member.get(ParameterId::ManualMask)==0xab5);
+    check(member.get(ParameterId::Bypass)==0&&member.get(ParameterId::Source)==3);
+    check(!sessionA.receive(1,seen,member)&&!sessionB.receive(1,seen,member));
+    leader.set(ParameterId::Speed,42);check(sessionA.publish(1,leader)==2&&sessionA.receive(1,seen,member)&&member.get(ParameterId::Speed)==42);
+    seen=0;check(!sessionA.receive(2,seen,member)&&sessionA.publish(0,leader)==0);
+    check(sessionA.publish(2,leader)==1&&sessionA.receive(2,seen,member));
+    std::cout<<"session group scope, revisions, local bypass/routing PASS\n";
     Config defaults;check(std::wstring_view(presetName(defaults))==L"Natural Vocal");
     EditorState a,b;check(same(a,b));b.serial=123;check(same(a,b));b.energyHistory.append(bOrb);check(!same(a,b));b.energyHistory={};check(same(a,b));b.config.set(ParameterId::Amount,90);check(!same(a,b));
     std::cout<<"VM normalization, telemetry, geometry and scale masks PASS\n";

@@ -15,7 +15,8 @@ import wave
 import zipfile
 from corpus_eval import MD5
 
-archive, executable, output = sys.argv[1:]
+archive, executable, output = sys.argv[1:4]
+delay = sys.argv[4] if len(sys.argv)>4 else "24"
 with open(archive, "rb") as f:
     if hashlib.file_digest(f, "md5").hexdigest() != MD5:
         raise ValueError("Corpus checksum")
@@ -29,7 +30,7 @@ with zipfile.ZipFile(archive) as z:
             if w.getnchannels() != 1 or w.getsampwidth() != 2:
                 raise ValueError(n)
             rate, pcm = w.getframerate(), w.readframes(w.getnframes())
-        r = subprocess.run([str(pathlib.Path(executable).resolve()), str(rate)], input=pcm, capture_output=True, check=True, timeout=45)
+        r = subprocess.run([str(pathlib.Path(executable).resolve()), str(rate), delay], input=pcm, capture_output=True, check=True, timeout=45)
         a, b = array.array("h"), array.array("f")
         a.frombytes(pcm)
         b.frombytes(r.stdout)
@@ -44,6 +45,10 @@ with zipfile.ZipFile(archive) as z:
         energy_b = sum(v*v for v in b)
         db = 10*math.log10(energy_b/energy_a) if energy_a>0 and energy_b>0 else None
         tracks.append(dict(track=pathlib.PurePosixPath(n).name, samples=len(a), wet_samples=int(m[1]), renderer_faults=int(m[2]), peak=max(map(abs,b)), rms_delta_db=db))
-summary = dict(tracks=len(tracks), samples=sum(t["samples"] for t in tracks), wet_samples=sum(t["wet_samples"] for t in tracks), renderer_faults=sum(t["renderer_faults"] for t in tracks), max_peak=max(t["peak"] for t in tracks), max_abs_rms_delta_db=max(abs(t["rms_delta_db"]) for t in tracks if t["rms_delta_db"] is not None))
+summary = dict(delay_ms=float(delay), tracks=len(tracks), samples=sum(t["samples"] for t in tracks), wet_samples=sum(t["wet_samples"] for t in tracks), renderer_faults=sum(t["renderer_faults"] for t in tracks), max_peak=max(t["peak"] for t in tracks), max_abs_rms_delta_db=max(abs(t["rms_delta_db"]) for t in tracks if t["rms_delta_db"] is not None))
 pathlib.Path(output).write_text(json.dumps(dict(summary=summary, per_track=tracks), indent=2)+"\n")
 print(json.dumps(summary))
+if summary['renderer_faults'] != 0:
+    raise ValueError('Renderer faults')
+if summary['max_abs_rms_delta_db'] > 1:
+    raise ValueError('Unexpected corpus RMS change')

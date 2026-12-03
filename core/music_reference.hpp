@@ -56,20 +56,31 @@ public:
         }
         for(unsigned i=0;i<taps_;++i)firCoeff_[i]/=total;
         for(unsigned i=0;i<window_;++i)hann_[i]=.5-.5*std::cos(2*std::numbers::pi*i/(window_-1));
-        for(unsigned k=0;k<bins;++k)coeff_[k]=2*std::cos(2*std::numbers::pi*midiToHz(48+k)/rate_);
+        setCoefficients(440);tuningPending_=false;tuningSamples_=0;
         reset();return true;
     }
     void reset()noexcept{
         for(auto& x:fir_)x.fill(0);firPos_=phase_=0;
         clearWindow();history_={};sums_={};valid_={};validFrames_=head_=0;
-        pending_=0;dwell_=0;latest_={};faulted_=false;++epoch_;if(!epoch_)++epoch_;
+        pending_=0;dwell_=0;latest_={};faulted_=false;tuningPending_=false;tuningSamples_=0;++epoch_;if(!epoch_)++epoch_;
     }
     [[nodiscard]] const MusicObservation& latest()const noexcept{return latest_;}
     [[nodiscard]] std::uint64_t epoch()const noexcept{return epoch_;}
     // Called only on a routed reference sample. Returns true when a new
     // observation (including abstention) is available on the vocal timeline.
-    bool push(float l,float r,bool stereo,std::uint64_t endSample)noexcept{
-        if(!ready_)return false;
+    bool push(float l,float r,bool stereo,std::uint64_t endSample,double reference=440.)noexcept{
+        if(!ready_||!std::isfinite(reference)||reference<400||reference>480)return false;
+        // Tuning is a user-selected concert reference, not automatic detection.
+        // On changes invalidate once, then wait for a stable 100ms reference.
+        // Never recalculate resonators for every automation point.
+        if(!tuningPending_&&std::abs(reference-tuning_)>.25){
+            reset();tuningPending_=true;candidateTuning_=reference;tuningSamples_=0;return true;
+        }
+        if(tuningPending_){
+            if(std::abs(reference-candidateTuning_)>.10){candidateTuning_=reference;tuningSamples_=0;return false;}
+            if(++tuningSamples_<static_cast<unsigned>(rate_*decimation_*.10))return false;
+            setCoefficients(reference);tuningPending_=false;tuningSamples_=0;
+        }
         const auto valid=[](float x){return std::isfinite(x)&&std::abs(x)<=1e6f;};
         if(!valid(l)||!valid(r)){if(!faulted_){reset();faulted_=true;return true;}return false;}faulted_=false;
         fir_[0][firPos_]=l;fir_[1][firPos_]=stereo?r:0.f;firPos_=(firPos_+1)&tapMask;
@@ -88,6 +99,10 @@ public:
         finish(endSample);clearWindow();return true;
     }
 private:
+    void setCoefficients(double reference)noexcept{
+        tuning_=reference;
+        for(unsigned k=0;k<bins;++k)coeff_[k]=2*std::cos(2*std::numbers::pi*midiToHz(48+k,reference)/rate_);
+    }
     void clearWindow()noexcept{s1_={};s2_={};position_=0;energy_=0;}
     void finish(std::uint64_t endSample)noexcept{
         std::array<double,bins> power{};double maximum=0,sum=0;
@@ -128,7 +143,7 @@ private:
     std::array<std::array<double,12>,historyCapacity> history_{};
     std::array<double,12> sums_{};
     std::array<bool,historyCapacity> valid_{};
-    double rate_{},energy_{};
+    double rate_{},energy_{},tuning_{440},candidateTuning_{440};unsigned tuningSamples_{};bool tuningPending_{};
     unsigned decimation_{},window_{},taps_{},firPos_{},phase_{},position_{},head_{},validFrames_{},dwell_{};
     std::uint64_t epoch_{};
     std::uint16_t pending_{};
