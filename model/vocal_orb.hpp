@@ -63,16 +63,16 @@ inline float orbEnvelope(const OrbLevels& a,bool output,float t)noexcept{
     const float f=base-i,w=f*f*(3-2*f);const unsigned k=unsigned((i%int(orbBins)+int(orbBins))%int(orbBins)),off=output?orbBins:0;
     return a[off+k]+w*(a[off+(k+1)%orbBins]-a[off+k]);
 }
-// One live elastic closed curve. Every trail is an earlier pose of that
-// same curve, not another independent contour evaluated at the present time.
-// The master path family supplies the continuous morph basis.
+// One circular polar wave; each trail is a time-delayed pose of this
+// same shape. Idle has a subtle breathing motion, not a fake audio signal.
 struct RibbonPose {
     OrbLevels levels{};
-    float morph{12.f},phase{},activity{},cents{},wet{};
+    float phase{},activity{},cents{},wet{};
     bool operator==(const RibbonPose&)const noexcept=default;
 };
 inline constexpr unsigned trailCount=25;
 inline constexpr float trailStep=1.f/60.f;
+inline constexpr float ringX=522.f,ringY=292.f,ringRadius=110.f;
 struct RibbonMotion {
     std::array<RibbonPose,trailCount> poses{};
     unsigned head{};
@@ -83,39 +83,44 @@ struct RibbonMotion {
         while(remainder>=trailStep){
             remainder-=trailStep;
             const float level=std::clamp(std::max(orbMean(levels,false),orbMean(levels,true)),0.f,1.f);
-            RibbonPose p;
-            if(level>.003f){
-                // Stylized flow rate is gated by actual vocal energy. The
-                // oscillator is visual motion, not an audio-frequency estimator.
-                phase=std::fmod(phase+trailStep*(3.8f+5.2f*level),2.f*std::numbers::pi_v<float>);
-                p.levels=levels;p.phase=phase;p.activity=level;
-                p.cents=std::clamp(cents,-100.f,100.f);p.wet=std::clamp(wet,0.f,1.f);
-                p.morph=12.f+11.9f*level*std::sin(phase);
-            }else phase=0.f;
-            if(std::all_of(poses.begin(),poses.end(),[&](const auto& q){return q==p;}))continue;
+            phase=std::fmod(phase+trailStep*(1.7f+2.3f*level),2.f*std::numbers::pi_v<float>);
+            RibbonPose p{levels,phase,level,std::clamp(cents,-100.f,100.f),std::clamp(wet,0.f,1.f)};
             head=(head+1)%trailCount;poses[head]=p;
         }
     }
-    bool sameVisible(const RibbonMotion& b)const noexcept{
-        return head==b.head&&poses==b.poses;
+    bool sameVisible(const RibbonMotion& b)const noexcept{return head==b.head&&poses==b.poses;}
+};
+struct RingGeometry {
+    float phase{},activity{},meanIn{},meanOut{},bend{};
+    const OrbLevels& levels;
+    explicit RingGeometry(const RibbonPose& p)noexcept:phase(p.phase),activity(p.activity),
+        meanIn(orbMean(p.levels,false)),meanOut(orbMean(p.levels,true)),
+        bend(std::clamp(p.cents*.01f*p.wet*p.activity,-1.f,1.f)),levels(p.levels){}
+    OrbPoint point(int segment)const noexcept{
+        const float t=float(segment%ribbonSegments)/ribbonSegments;
+        const float theta=2.f*std::numbers::pi_v<float>*t;
+        const float l=activity,p=phase;
+        const float detail=.6f*(orbEnvelope(levels,false,t)-meanIn)+.4f*(orbEnvelope(levels,true,t)-meanOut);
+        // Integer angular modes guarantee periodic closure. A restrained
+        // idle wobble becomes broad, fluid lobes with measured energy.
+        const float delta=(1.7f+12.f*l)*std::sin(2.f*theta-p)
+            +(.9f+11.f*l)*std::sin(3.f*theta+2.f*p+.8f)
+            +(.35f+6.f*l)*std::sin(5.f*theta-2.f*p+1.1f)
+            +6.f*l*detail+5.f*bend*std::sin(2.f*theta+p);
+        const float r=ringRadius+4.f*l+34.f*std::tanh(delta/34.f);
+        return {ringX+r*std::cos(theta),ringY+r*std::sin(theta)};
     }
 };
-inline OrbPoint deformRibbon(OrbPoint p,const RibbonPose& pose,int segment)noexcept{
-    const float t=float(segment%ribbonSegments)/ribbonSegments;
-    const float theta=2.f*std::numbers::pi_v<float>*t;
-    const float level=pose.activity,phase=pose.phase;
-    const float in=orbEnvelope(pose.levels,false,t+.08f*std::sin(phase))-orbMean(pose.levels,false);
-    const float out=orbEnvelope(pose.levels,true,t+.08f*std::sin(phase))-orbMean(pose.levels,true);
-    const float blend=.5f+.5f*std::sin(theta+phase);
-    const float detail=in+(out-in)*blend;
-    const float bend=pose.cents*.01f*pose.wet*level;
-    const float x=p.x-522.f,y=p.y-296.f;
-    const float angle=.13f*level*std::sin(phase+1.1f);
-    const float cs=std::cos(angle),sn=std::sin(angle);
-    const float flex=level*std::sin(2.f*theta-phase);
-    return {522.f+(x*cs-y*sn)*(1.f+.045f*level+.06f*detail)+8.f*flex,
-            296.f+(x*sn+y*cs)*(1.f+.05f*level)+18.f*detail+12.f*flex+11.f*bend*std::sin(theta-phase)};
+// Quiet: sparse, luminous traces close to the ring. Strong vocal: all
+// history poses become visible. Continuous weights avoid popping.
+inline float ringOpacity(const RibbonPose& pose,unsigned age)noexcept{
+    const float l=std::clamp(pose.activity,0.f,1.f);
+    if(!age)return .72f+.24f*l;
+    const float fade=1.f-float(age)/float(trailCount);
+    const float idle=age%6==0?.28f*fade:.012f*fade;
+    return idle*(1.f-l)+(.12f+.46f*fade)*l;
 }
+inline float ringStroke(unsigned age)noexcept{return age? .58f+.23f*(1.f-float(age)/trailCount):1.45f;}
 struct EnergyHistory {
     static constexpr unsigned columns=202;
     std::array<std::array<std::uint8_t,columns>,2> rows{};

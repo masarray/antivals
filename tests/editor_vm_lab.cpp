@@ -21,33 +21,29 @@ int main(){
     for(int i=0;i<2400;++i){float x=.02f+.5f*float(i/400)/5;cap.push(x,-x,x*.5f,-x*.5f,true);}
     check(decodeOrb(cap.packet(13),13,bOrb)&&bOrb[0]<bOrb[5]&&orbMean(bOrb,false)>orbMean(bOrb,true));
     check(smoothOrb(aOrb,bOrb,.016f)&&aOrb[0]<bOrb[0]);
-    const OrbPoint base{735.f,300.f};
     const OrbLevels idle{};
-    const RibbonPose rest{};
-    for(int i=0;i<=ribbonSegments;++i){
-        const auto p=deformRibbon(base,rest,i);check(p.x==base.x&&p.y==base.y);
-    }
     RibbonMotion motion;
-    motion.advance(idle,0,0,trailStep);check(motion.sameVisible(RibbonMotion{}));
-    motion.advance(bOrb,-80,.9f,trailStep);
-    const auto first=motion.at(0);check(first.activity>0&&motion.at(1)==rest);
-    motion.advance(bOrb,-80,.9f,trailStep);
-    check(motion.at(1)==first&&motion.at(0)!=first);
-    for(int i=0;i<60;++i)motion.advance(bOrb,-80,.9f,trailStep);
-    for(unsigned age=0;age<trailCount;++age){
-        const auto& pose=motion.at(age);
-        check(pose.morph>=0&&pose.morph<=24&&pose.activity>0);
-        const auto p=deformRibbon(base,pose,0),q=deformRibbon(base,pose,ribbonSegments);
-        check(p.x==q.x&&p.y==q.y);
-        for(int i=0;i<=ribbonSegments;++i){
-            const auto v=deformRibbon(base,pose,i);
-            check(std::isfinite(v.x)&&std::isfinite(v.y)&&std::abs(v.x-base.x)<65&&std::abs(v.y-base.y)<65);
-        }
-    }
+    for(int i=0;i<60;++i)motion.advance(idle,0,0,trailStep);
+    const auto quiet=motion.at(0);check(quiet.activity==0&&quiet.phase!=0);
+    motion.advance(idle,0,0,trailStep);check(motion.at(1)==quiet&&motion.at(0)!=quiet);
+    float idleRange=0,activeRange=0;
+    const auto range=[](const RibbonPose& p){
+        const RingGeometry g(p);float lo=1000,hi=0;
+        const auto first=g.point(0),last=g.point(ribbonSegments);check(first.x==last.x&&first.y==last.y);
+        for(int i=0;i<=ribbonSegments;++i){const auto v=g.point(i);const float r=std::hypot(v.x-ringX,v.y-ringY);
+            check(std::isfinite(r)&&r>=75&&r<=149);lo=std::min(lo,r);hi=std::max(hi,r);}
+        return hi-lo;
+    };
+    idleRange=range(motion.at(0));check(idleRange<7);
+    motion.advance(bOrb,-80,.9f,trailStep);const auto first=motion.at(0);
+    motion.advance(bOrb,-80,.9f,trailStep);check(motion.at(1)==first&&motion.at(0)!=first);
+    for(int i=0;i<120;++i){motion.advance(bOrb,-80,.9f,trailStep);activeRange=std::max(activeRange,range(motion.at(0)));}
+    check(activeRange>idleRange*4);
+    for(unsigned age=0;age<trailCount;++age)check(motion.at(age).activity>0);
     for(unsigned i=0;i<trailCount+2;++i)motion.advance(idle,0,0,trailStep);
-    for(unsigned i=0;i<trailCount;++i)check(motion.at(i)==rest);
-    const auto settled=motion;motion.advance(idle,0,0,.1f);check(motion.sameVisible(settled));
-    std::cout<<"Temporal trail: delayed pose identity, closed loop and idle settle PASS\n";
+    for(unsigned i=0;i<trailCount;++i)check(motion.at(i).activity==0);
+    check(ringOpacity(motion.at(0),0)>.5f&&ringOpacity(motion.at(6),6)>.1f);
+    std::cout<<"Circular trail: idle radial span="<<idleRange<<", active radial span="<<activeRange<<" px; delayed pose identity and closure PASS\n";
     EnergyHistory history;
     history.append(bOrb);
     check(history.nonzero>0&&history.at(0,EnergyHistory::columns-1)==unsigned(std::lround(bOrb[5]*15)));

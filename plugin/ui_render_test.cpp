@@ -12,6 +12,7 @@ int main(){
         if(b.GetLastStatus()!=Gdiplus::Ok||b.Save(file,&png)!=Gdiplus::Ok)return false;
         return true;
     };
+    for(int i=0;i<60;++i)state.ribbonMotion.advance(OrbLevels{},0,0,trailStep);
     if(!render(L"ui-default.png",1))return 1;
     state.config.set(antivals::ParameterId::Speed,12);
     state.config.set(antivals::ParameterId::Amount,100);
