@@ -89,7 +89,7 @@ int main(){
         const auto db=std::abs(20*std::log10(rms(output)/rms(std::span<const float>(dry).subspan(rate/4,rate/10))));
         std::cout<<"causal_ms="<<ms<<" rate="<<rate<<" hz="<<hz<<" ratio="<<ratio<<" wet_pct="<<coverage<<" cents="<<cents<<" rms_db="<<db<<" faults="<<r.faults()<<" historical="<<r.historicalGrains()<<'\n';
         check(gain<1e-6&&r.faults()==0&&loud.faults()==0,"causal gain and read bounds");
-        if(ms==24)check(coverage>99&&cents<40&&db<3,"24ms admission");
+        check(coverage>99&&cents<40&&db<3,"8/24ms causal admission");
     }
     // Independent waveform measurement on a synthetic FM vocal. Count
     // positive zero crossings in matched periods; fit 6Hz modulation after
@@ -122,6 +122,7 @@ int main(){
         const auto y=measure(std::span<const float>(out).subspan(48000+natural.latency(),48000));
         std::cout<<"acoustic_vibrato_delay_ms="<<ms<<" input_center_cents="<<x.first<<" output_center_cents="<<y.first<<" input_mod_cents="<<x.second<<" output_mod_cents="<<y.second<<" retention="<<y.second/std::max(x.second,1e-9)<<" faults="<<natural.latest().rendererFaults<<'\n';
         check(natural.latest().rendererFaults==0&&x.second>25&&x.second<45&&std::isfinite(y.first)&&y.first<1e8,"acoustic vibrato measurement");
+        if(ms==8)check(std::abs(y.first)<=10&&y.second/x.second>=.8&&y.second/x.second<=1.2,"Live8 acoustic center and vibrato retention");
     }
     EngineCore e,f;check(e.prepare(48000)&&f.prepare(48000),"engine prepare");
     check(e.set(ParameterId::Speed,0)&&e.set(ParameterId::Amount,100)&&e.set(ParameterId::ManualMask,1<<9),"hard preset");

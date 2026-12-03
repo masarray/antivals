@@ -28,7 +28,7 @@ public:
         rate_=std::isfinite(sampleRate)&&sampleRate>=8000&&sampleRate<=192000?sampleRate:0;
         reset();return rate_>0;
     }
-    void reset() noexcept {last_=0;seen_=false;active_=false;center_=pendingPitch_=command_=age_=pendingAge_=0;pending_=false;priorPitch_=0;priorValid_=false;}
+    void reset() noexcept {last_=0;seen_=false;active_=false;center_=pendingPitch_=command_=age_=pendingAge_=0;pending_=false;priorPitch_=0;priorValid_=false;clearIdentity();gap_=0;reference_=0;}
     CorrectionIntent update(PitchEstimate pitch,std::uint64_t endSample,const Config& cfg,
                             const MidiTargets& midi,const MusicObservation& guide={},
                             std::uint64_t epoch=0,std::uint64_t ttl=0,
@@ -36,15 +36,34 @@ public:
         if(rate_==0||(seen_&&endSample<=last_))return {};
         const double dt=seen_?double(endSample-last_)/rate_:.005;
         last_=endSample;seen_=true;
-        if(dt>.05){active_=pending_=false;age_=command_=0;priorValid_=false;}
-        const double m=hzToMidi(pitch.hz,cfg.get(ParameterId::Reference));
+        const double reference=cfg.get(ParameterId::Reference);
+        if(dt>.05||(reference_!=0&&reference_!=reference)){
+            active_=pending_=false;age_=command_=gap_=0;priorValid_=false;clearIdentity();
+        }
+        reference_=reference;
+        const bool persistent=mode==ExpressionMode::Natural&&cfg.get(ParameterId::Stabilizer)>0;
+        if(!persistent)clearIdentity();
+        const double m=hzToMidi(pitch.hz,reference);
         const bool valid=pitch.voiced&&std::isfinite(m)&&m>=0&&m<=127&&std::isfinite(pitch.periodicity)&&pitch.periodicity>=.8&&pitch.periodicity<=1;
-        if(!valid){active_=pending_=false;age_=command_=0;priorValid_=false;return {};}
+        if(!valid){
+            priorValid_=false;pending_=false;challenger_=-1;challengeAge_=0;
+            gap_+=dt;
+            // Keep only musical memory for a brief ambiguous observation.
+            // Returning unvoiced immediately never invents pitch or wet audio.
+            if(!persistent||gap_>.015000001){active_=false;age_=command_=0;clearIdentity();}
+            return {};
+        }
+        gap_=0;
         const double previous=priorPitch_;const bool havePrevious=priorValid_;priorPitch_=m;priorValid_=true;
         if(!active_){center_=m;active_=true;age_=0;pending_=false;}
         else {
             age_+=dt;
-            if(std::abs(m-center_)>.8){
+            if(persistent){
+                // A continuous center is not a note identity. Do not reset
+                // it at each extremum of a wide vibrato.
+                center_+=(m-center_)*(-std::expm1(-dt/.120));
+                pending_=false;
+            } else if(std::abs(m-center_)>.8){
                 if(!pending_||std::abs(m-pendingPitch_)>.45){pending_=true;pendingPitch_=m;pendingAge_=dt;}
                 else pendingAge_+=dt;
                 const double dwell[]={0,.010,.025,.050};
@@ -61,8 +80,45 @@ public:
         const double prediction=lead>0&&havePrevious&&dt>0&&dt<=.02&&std::abs(m-previous)<.35?
             std::clamp((m-previous)*lead*.001/dt,-.20,.20):0;
         const bool stabilizedHard=lead>0&&cfg.get(ParameterId::Stabilizer)>0;
-        const auto target=chooseTarget(cfg,mode==ExpressionMode::Hard&&!stabilizedHard?m+prediction:center_,midi,guide,epoch,endSample,ttl);
-        if(!target.target.valid){command_=0;return {m,center_,100*(m-center_),0,1,target,true};}
+        auto target=chooseTarget(cfg,mode==ExpressionMode::Hard&&!stabilizedHard?m+prediction:center_,midi,guide,epoch,endSample,ttl);
+        if(persistent&&target.target.valid){
+            const auto raw=chooseTarget(cfg,m,midi,guide,epoch,endSample,ttl);
+            const bool exact=target.source==EffectiveSource::Midi&&cfg.get(ParameterId::ExactMidi)!=0;
+            const auto mask=target.source==EffectiveSource::Music?guide.mask:
+                target.source==EffectiveSource::Midi?midi.mask():static_cast<std::uint16_t>(cfg.get(ParameterId::ManualMask));
+            const auto contextEpoch=target.source==EffectiveSource::Music?epoch:0;
+            // Explicit authority changes always invalidate the previous lock.
+            if(exact){clearIdentity();target=raw;}
+            else if(heldNote_<0||heldSource_!=target.source||heldMask_!=mask||heldEpoch_!=contextEpoch||
+                    heldMode_!=cfg.get(ParameterId::Source)){
+                clearIdentity();heldNote_=target.target.note;heldSource_=target.source;
+                heldMask_=mask;heldEpoch_=contextEpoch;heldMode_=cfg.get(ParameterId::Source);
+            } else if(raw.target.valid&&raw.target.note!=heldNote_&&
+                      std::abs(m-heldNote_)-std::abs(m-raw.target.note)>.30){
+                // Candidate must win beyond the midpoint by 15 cents.
+                // Flat landings can commit earlier than drifting excursions.
+                if(challenger_!=raw.target.note){
+                    challenger_=raw.target.note;challengeAge_=dt;challengeMin_=challengeMax_=m;
+                }else{
+                    challengeAge_+=dt;challengeMin_=std::min(challengeMin_,m);
+                    challengeMax_=std::max(challengeMax_,m);
+                }
+                const unsigned level=static_cast<unsigned>(cfg.get(ParameterId::Stabilizer));
+                const double stableDwell[]={0,.050,.070,.090};
+                const double movingDwell[]={0,.110,.135,.160};
+                const double leapDwell[]={0,.020,.030,.045};
+                const bool leap=std::abs(challenger_-heldNote_)>=3&&std::abs(m-challenger_)<.35;
+                const bool settled=challengeMax_-challengeMin_<=.12&&challengeAge_>=stableDwell[level];
+                const bool sustained=challengeAge_>=movingDwell[level]&&
+                    std::abs(center_-heldNote_)-std::abs(center_-challenger_)>.30;
+                if((leap&&challengeAge_>=leapDwell[level])||settled||sustained){
+                    heldNote_=challenger_;challenger_=-1;challengeAge_=0;
+                    center_=m;age_=0;
+                }
+            }else{challenger_=-1;challengeAge_=0;}
+            if(!exact)target={{heldNote_,true},heldSource_};
+        }
+        if(!target.target.valid){clearIdentity();command_=0;return {m,center_,100*(m-center_),0,1,target,true};}
         // Sustain changes the retune time, not the steady-state Amount.
         // Positive speeds up held notes; negative slows them. The note-center
         // path retains vibrato in Natural, and fades toward it on held Hard
@@ -82,6 +138,14 @@ public:
         return {m,center_,100*(m-center_),command_,std::exp2(command_/1200),target,true,effective};
     }
 private:
+    void clearIdentity() noexcept {
+        heldNote_=challenger_=-1;heldSource_=EffectiveSource::Dry;
+        heldMask_=0;heldEpoch_=0;heldMode_=-1;challengeAge_=challengeMin_=challengeMax_=0;
+    }
+    // All state is per audio owner and bounded; no allocation or lookahead.
+    int heldNote_{-1},challenger_{-1};EffectiveSource heldSource_{EffectiveSource::Dry};
+    std::uint16_t heldMask_{};std::uint64_t heldEpoch_{};
+    double heldMode_{-1},challengeAge_{},challengeMin_{},challengeMax_{},gap_{},reference_{};
     double rate_{},center_{},pendingPitch_{},command_{},age_{},pendingAge_{};
     double priorPitch_{};std::uint64_t last_{};bool seen_{},active_{},pending_{},priorValid_{};
 };

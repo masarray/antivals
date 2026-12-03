@@ -60,6 +60,45 @@ int main(){
     CorrectionIntent x,y;for(int i=1;i<=5;++i){const auto pitch=PitchEstimate{midiToHz(69.1+.02*i),.99,true};
         x=plain.update(pitch,i*240,zero,midi,{},0,0,ExpressionMode::Hard);y=advanced.update(pitch,i*240,lead,midi,{},0,0,ExpressionMode::Hard);}
     require(y.correctionCents<x.correctionCents&&std::abs(y.correctionCents-x.correctionCents)<20&&y.effectiveSpeedMs==0,"bounded negative speed predictor");}
+    // Known initial note: a near-boundary mean alone cannot establish the
+    // intended note. Seed A first, then exercise wide expressive motion.
+    for(const auto fixture:std::array<std::array<double,3>,5>{{{30,35,6},{49,15,5},{45,75,5},{45,45,6},{0,100,6}}}){
+        Config c;c.set(ParameterId::Amount,100);c.set(ParameterId::Sustain,0);
+        NoteIntent tracker;tracker.prepare(48000);unsigned switches=0;
+        for(int i=1;i<=1000;++i){
+            const double p=i<=200?69:69+(fixture[0]+fixture[1]*std::sin(2*std::numbers::pi*fixture[2]*(i-200)*.005))/100;
+            const auto o=tracker.update({midiToHz(p),.99,true},i*240,c,midi);
+            if(!o.target.target.valid||o.target.target.note!=69)++switches;
+        }
+        std::cout<<"held_bias="<<fixture[0]<<" depth="<<fixture[1]<<" non_A_frames="<<switches<<'\n';
+        require(switches==0,"seeded held note identity");
+    }
+    {
+        Config c;c.set(ParameterId::Amount,100);c.set(ParameterId::Sustain,0);
+        NoteIntent tracker;tracker.prepare(48000);std::uint64_t frame=0;
+        const auto step=[&](double note){return tracker.update({midiToHz(note),.99,true},++frame*240,c,midi);};
+        for(int i=0;i<100;++i)require(step(69.49).target.target.note==69,"initial A");
+        for(int i=0;i<2;++i)require(!tracker.update({},++frame*240,c,midi).voiced,"uncertain observation remains dry");
+        require(step(69.60).target.target.note==69,"short gap retains identity");
+        int landing=-1;
+        for(int i=1;i<=24;++i)if(step(70).target.target.note==70&&landing<0)landing=i;
+        require(landing>0&&landing<=12,"real semitone landing within 60ms of ideal F0");
+        landing=-1;
+        for(int i=1;i<=12;++i)if(step(74).target.target.note==74&&landing<0)landing=i;
+        require(landing>0&&landing<=5,"real large leap within 25ms of ideal F0");
+        c.set(ParameterId::ManualMask,1<<9);
+        require(step(74).target.target.note%12==9,"scale authority replaces lock");
+        c.set(ParameterId::ManualMask,4095);
+        c.set(ParameterId::Source,3);c.set(ParameterId::ExactMidi,1);
+        MidiTargets score;score.noteOn(0,76,100);
+        require(tracker.update({midiToHz(74),.99,true},++frame*240,c,score).target.target.note==76,"exact MIDI authority");
+        score.noteOff(0,76);score.noteOn(0,77,100);
+        require(tracker.update({midiToHz(74),.99,true},++frame*240,c,score).target.target.note==77,"exact MIDI change");
+        c.set(ParameterId::Bypass,1);require(step(74).ratio==1,"bypass authority");
+        c.set(ParameterId::Bypass,0);c.set(ParameterId::Source,0);
+        for(int i=0;i<5;++i)tracker.update({},++frame*240,c,midi);
+        require(step(70).target.target.note==70,"phrase reacquisition");
+    }
     require(!agreedPitch({{440,.95,true},{220,.95,true}}).voiced,"octave disagreement");
     require(agreedPitch({{440,.95,true},{441,.95,true}}).voiced,"agreement");
     double maxPitch=0,maxDb=0,maxGain=0;std::size_t cases=0;
