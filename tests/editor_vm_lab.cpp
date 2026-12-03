@@ -1,4 +1,6 @@
 #include "../model/editor_vm.hpp"
+#include "../model/workflow.hpp"
+#include "../core/reference_tone.hpp"
 #include <cstdlib>
 #include <iostream>
 using namespace antivals;using namespace antivals::ui;
@@ -55,6 +57,33 @@ int main(){
     for(unsigned i=0;i<EnergyHistory::columns;++i)history.push(0,0);
     check(history.nonzero==0&&history.head==0);
     auto empty=history;history.append(idle);check(history==empty);
+    for(int ms:{0,1,3,20,25,45,100,200,-1}){
+        const auto p=packLive({{64,-24,63},-21,90,65535,ms});
+        check((p>>63)==0&&unpackLive(p).effectiveSpeedMs==ms);
+    }
+    ReferenceTone tone;tone.prepare(48000);check(tone.start(69,440));
+    check(tone.push()==0);float peak=0;int crossings=0;float prev=0;
+    for(int i=1;i<9600;++i){const float x=tone.push();peak=std::max(peak,std::abs(x));if(prev<=0&&x>0)++crossings;prev=x;}
+    check(peak<=.02501f&&peak>.024f&&crossings>=87&&crossings<=89&&prev==0&&tone.push()==0);
+    Config before,after,third,loaded;
+    check(after.set(ParameterId::Speed,12)&&third.set(ParameterId::Amount,27));
+    Workflow work;work.observe(before);work.commit(before,after);
+    check(work.canUndo()&&work.undo(after,loaded)&&equalConfig(loaded,before));
+    check(work.canRedo()&&work.redo(before,loaded)&&equalConfig(loaded,after));
+    check(equalConfig(work.select(1,after),before));work.commit(before,third);
+    check(equalConfig(work.select(0,third),after));work.copyToOther(after);
+    check(equalConfig(work.select(1,after),after));
+    work.commit(after,third);work.observe(before);check(!work.canUndo()&&!work.canRedo());
+    for(int i=0;i<80;++i){Config next=before;next.set(ParameterId::Speed,i);work.commit(before,next);before=next;}
+    int undos=0;while(work.undo(before,loaded)){before=loaded;++undos;}check(undos==32);
+    check(third.set(ParameterId::HardLead,2));
+    const auto encoded=encodePreset(third);check(decodePreset(encoded,loaded)&&equalConfig(loaded,third));
+    const auto saved=loaded;check(!decodePreset(encoded+"bad",loaded)&&equalConfig(loaded,saved));
+    check(!decodePreset("AntiValsPreset 1\n1 nan\n",loaded));
+    std::string legacy="AntiValsPreset 1\n";for(std::size_t i=0;i<legacyParameterCount;++i)legacy+=std::to_string(i+1)+" "+std::to_string(parameterSchema[i].initial)+"\n";
+    check(decodePreset(legacy,loaded)&&loaded.get(ParameterId::HardLead)==0);
+    double number{};check(parseNumber("-65.5",ParameterId::Sustain,number)&&number==-65.5);
+    check(!parseNumber("12ms",ParameterId::Speed,number)&&!parseNumber("201",ParameterId::Speed,number));
     Config defaults;check(std::wstring_view(presetName(defaults))==L"Natural Vocal");
     EditorState a,b;check(same(a,b));b.serial=123;check(same(a,b));b.energyHistory.append(bOrb);check(!same(a,b));b.energyHistory={};check(same(a,b));b.config.set(ParameterId::Amount,90);check(!same(a,b));
     std::cout<<"VM normalization, telemetry, geometry and scale masks PASS\n";

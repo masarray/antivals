@@ -5,7 +5,7 @@
 #include <string_view>
 namespace antivals {
 // Internal provisional schema; host-facing ABI not frozen until adapter review.
-enum class ParameterId : std::uint32_t {Speed=1,Amount,Sustain,Stabilizer,Reference,Source,ManualMask,Bypass,ExactMidi};
+enum class ParameterId : std::uint32_t {Speed=1,Amount,Sustain,Stabilizer,Reference,Source,ManualMask,Bypass,ExactMidi,HardLead};
 enum class SourceMode : std::uint8_t {Manual,Listen,FollowMusic,MidiTargets};
 struct ParameterSpec {ParameterId id;std::string_view label,unit;double min,max,initial;bool discrete;};
 inline constexpr std::array parameterSchema{
@@ -17,7 +17,9 @@ inline constexpr std::array parameterSchema{
     ParameterSpec{ParameterId::Source,"Pitch Target Source","",0,3,0,true},
     ParameterSpec{ParameterId::ManualMask,"Scale Mask","",0,4095,4095,true},
     ParameterSpec{ParameterId::Bypass,"Bypass","",0,1,0,true},
-    ParameterSpec{ParameterId::ExactMidi,"Exact MIDI Note","",0,1,0,true}};
+    ParameterSpec{ParameterId::ExactMidi,"Exact MIDI Note","",0,1,0,true},
+    ParameterSpec{ParameterId::HardLead,"Hard Lead","ms",0,3,0,false}};
+inline constexpr std::size_t legacyParameterCount=9;
 class Config {
     std::array<double,parameterSchema.size()> values{};
 public:

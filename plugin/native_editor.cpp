@@ -4,6 +4,12 @@
 #include <cstring>
 #include <cwchar>
 #include <vector>
+#include <commdlg.h>
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
+#include <locale>
+#include <sstream>
 namespace antivals::host {
 using namespace Steinberg;using namespace Steinberg::Vst;using namespace antivals::ui;
 namespace {
@@ -18,7 +24,7 @@ public:
         static int anchor;
         if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,reinterpret_cast<LPCWSTR>(&anchor),&module_))return kResultFalse;
         swprintf_s(className_,L"AntiValsEditor_%p",static_cast<void*>(this));
-        WNDCLASSW wc{};wc.lpfnWndProc=windowProc;wc.hInstance=module_;wc.hCursor=LoadCursorW(nullptr,MAKEINTRESOURCEW(32512));wc.lpszClassName=className_;
+        WNDCLASSW wc{};wc.style=CS_DBLCLKS;wc.lpfnWndProc=windowProc;wc.hInstance=module_;wc.hCursor=LoadCursorW(nullptr,MAKEINTRESOURCEW(32512));wc.lpszClassName=className_;
         if(!RegisterClassW(&wc))return kResultFalse;
         registered_=true;
         hwnd_=CreateWindowExW(0,className_,L"AntiVals",WS_CHILD|WS_VISIBLE|WS_CLIPSIBLINGS,0,0,width,height,static_cast<HWND>(parent),nullptr,module_,this);
@@ -40,17 +46,23 @@ private:
     struct PopupItem {std::wstring title;int value;};
     std::vector<PopupItem> popup_;Rect popupRect_{};int popupKind_{-1},popupHover_{-1},popupRows_{};
     int hoverControl_{-1};
+    Config dragBefore_{};ParameterId numericId_{};std::string numeric_;bool numericReplace_{},numericError_{};
+    const wchar_t* tip_{};ULONGLONG tipSince_{};double tipX_{},tipY_{};
     std::uint64_t lastLive_{};unsigned lastOrbSerial_{};bool haveOrbSerial_{};ULONGLONG lastPoll_{},lastTick_{};OrbLevels orbTarget_{};
     Surface surface_;EditorState state_{};std::unique_ptr<Gdiplus::Bitmap> buffer_;
     double lastTelemetry_=0,dragStart_{};ULONGLONG lastPacket_{};int dragY_{};ParameterId drag_{};
+    Workflow& workflow(){return nativeWorkflow(controller);}
+    Config currentConfig()const{
+        Config result;for(const auto& p:parameterSchema){const auto v=controller->getParamNormalized(static_cast<ParamID>(p.id));if(std::isfinite(v))result.set(p.id,denormalize(p.id,v));}return result;
+    }
     void close(){
         if(hwnd_){finishDrag();KillTimer(hwnd_,1);DestroyWindow(hwnd_);hwnd_=nullptr;}
         if(registered_){UnregisterClassW(className_,module_);registered_=false;}
-        buffer_.reset();popup_.clear();popupKind_=-1;popupHover_=-1;
+        buffer_.reset();popup_.clear();popupKind_=-1;popupHover_=-1;numericId_={};numeric_.clear();tip_=nullptr;
     }
     void refresh(bool force=false){
         EditorState next=state_;
-        for(auto& p:parameterSchema){const auto n=controller->getParamNormalized(static_cast<ParamID>(p.id));if(std::isfinite(n))next.config.set(p.id,denormalize(p.id,n));}
+        next.config=currentConfig();if(!static_cast<unsigned>(drag_))workflow().observe(next.config);
         const auto now=GetTickCount64();
         // Called on UI thread only. No host queue forwarding needed for a
         // connected component/controller. Old output parameter is fallback.
@@ -60,7 +72,7 @@ private:
         const auto live=packet.live;
         if(live&&live!=lastLive_){
             const auto frame=unpackLive(live);lastLive_=live;lastPacket_=now;
-            next.telemetry=frame.pitch;next.renderedCents=frame.renderedCents;next.wet=frame.wet;next.serial=frame.serial;next.detailed=true;
+            next.telemetry=frame.pitch;next.renderedCents=frame.renderedCents;next.wet=frame.wet;next.effectiveSpeedMs=frame.effectiveSpeedMs;next.serial=frame.serial;next.detailed=true;
             next.history[next.historyHead]=frame.pitch.note>=0?frame.renderedCents:1000;
             next.historyHead=(next.historyHead+1)%next.history.size();next.historyCount=std::min<unsigned>(next.historyCount+1,unsigned(next.history.size()));
         }else if(poll&&!lastLive_){
@@ -75,7 +87,7 @@ private:
                 next.energyHistory.append(orbTarget_);lastOrbSerial_=frame.serial;haveOrbSerial_=true;
             }
         }}
-        if(!next.fresh){next.historyCount=0;next.wet=0;orbTarget_={};haveOrbSerial_=false;next.energyHistory={};}
+        if(!next.fresh){next.historyCount=0;next.wet=0;next.effectiveSpeedMs=-1;orbTarget_={};haveOrbSerial_=false;next.energyHistory={};}
         if(!force){const float dt=lastTick_?float(now-lastTick_)*.001f:.016f;lastTick_=now;smoothOrb(next.orb,orbTarget_,dt);
             const float k=1-std::exp(-std::clamp(dt,0.f,.1f)/.055f);
             const auto ease=[k](float value,float target){return std::abs(value-target)<.01f?target:value+k*(target-value);};
@@ -85,14 +97,137 @@ private:
         }
         const bool changed=force||!same(next,state_);state_=next;if(changed&&hwnd_)InvalidateRect(hwnd_,nullptr,FALSE);
     }
-    void edit(ParameterId id,double normalized,bool oneShot){
-        auto tag=static_cast<ParamID>(id);normalized=std::clamp(normalized,0.,1.);
-        if(std::abs(controller->getParamNormalized(tag)-normalized)<1e-12)return;
-        if(oneShot)controller->beginEdit(tag);
-        controller->setParamNormalized(tag,normalized);controller->performEdit(tag,normalized);
-        if(oneShot)controller->endEdit(tag);refresh(true);
+    // All UI mutations use the host's parameter gestures. A preset or drag
+    // is one local history transaction, not one undo step per sample/mouse move.
+    void send(ParameterId id,double value,bool gesture){
+        const auto tag=static_cast<ParamID>(id);value=std::clamp(value,0.,1.);
+        if(std::abs(controller->getParamNormalized(tag)-value)<1e-12)return;
+        if(gesture)controller->beginEdit(tag);
+        controller->setParamNormalized(tag,value);controller->performEdit(tag,value);
+        if(gesture)controller->endEdit(tag);
     }
-    void finishDrag(){if(static_cast<unsigned>(drag_)){controller->endEdit(static_cast<ParamID>(drag_));drag_=static_cast<ParameterId>(0);}}
+    void applyConfig(const Config& c){
+        for(const auto& p:parameterSchema)send(p.id,normalize(p.id,c.get(p.id)),true);
+        refresh(true);
+    }
+    void transaction(const Config& c){
+        const auto before=currentConfig();workflow().commit(before,c);
+        applyConfig(c);
+    }
+    void edit(ParameterId id,double value,bool oneShot){
+        if(oneShot){auto c=currentConfig();if(c.set(id,denormalize(id,value)))transaction(c);}
+        else {send(id,value,false);refresh(true);}
+    }
+    void finishDrag(){
+        if(!static_cast<unsigned>(drag_))return;
+        controller->endEdit(static_cast<ParamID>(drag_));const auto after=currentConfig();
+        auto before=after;before.set(drag_,dragBefore_.get(drag_));
+        drag_={};workflow().commit(before,after);if(hwnd_)InvalidateRect(hwnd_,nullptr,FALSE);
+    }
+    void historyAction(bool redo){
+        finishDrag();Config c;const bool ok=redo?workflow().redo(currentConfig(),c):workflow().undo(currentConfig(),c);
+        if(ok)applyConfig(c);
+    }
+    void chooseSlot(unsigned slot){finishDrag();const auto c=workflow().select(slot,currentConfig());applyConfig(c);}
+    void presetFile(bool save){
+        finishDrag();dismiss();
+        wchar_t path[MAX_PATH]{};
+        OPENFILENAMEW dialog{};dialog.lStructSize=sizeof(dialog);dialog.hwndOwner=hwnd_;
+        dialog.lpstrFilter=L"AntiVals preset (*.avpreset)\0*.avpreset\0All files\0*.*\0\0";
+        dialog.lpstrFile=path;dialog.nMaxFile=MAX_PATH;dialog.lpstrDefExt=L"avpreset";
+        dialog.Flags=OFN_NOCHANGEDIR|OFN_PATHMUSTEXIST|(save?OFN_OVERWRITEPROMPT:OFN_FILEMUSTEXIST);
+        if(!(save?GetSaveFileNameW(&dialog):GetOpenFileNameW(&dialog)))return;
+        bool ok=false;
+        try{
+            const std::filesystem::path file(path);
+            if(save){
+                // Same-directory temporary file; replace only after a complete write.
+                auto directory=file.parent_path();wchar_t tmp[MAX_PATH]{};
+                if(GetTempFileNameW(directory.c_str(),L"AVP",0,tmp)){
+                    {std::ofstream out(std::filesystem::path(tmp),std::ios::binary|std::ios::trunc);
+                     const auto data=encodePreset(currentConfig());out.write(data.data(),static_cast<std::streamsize>(data.size()));out.close();
+                     ok=bool(out);}
+                    if(ok)ok=MoveFileExW(tmp,path,MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)!=FALSE;
+                    if(!ok)DeleteFileW(tmp);
+                }
+            }else{
+                std::ifstream in(file,std::ios::binary);std::array<char,4097> bytes{};
+                if(in){in.read(bytes.data(),bytes.size());Config c;
+                    if(!in.bad()&&in.gcount()<=4096&&decodePreset(std::string_view(bytes.data(),static_cast<std::size_t>(in.gcount())),c)){transaction(c);ok=true;}}
+            }
+        }catch(...){ok=false;}
+        if(!ok)MessageBoxW(hwnd_,save?L"Could not save preset.":L"Invalid or unreadable AntiVals preset. No settings changed.",L"AntiVals",MB_OK|MB_ICONWARNING);
+    }
+    void beginNumeric(ParameterId id){
+        finishDrag();dismiss();numericId_=id;numericError_=false;numericReplace_=true;
+        std::ostringstream os;os.imbue(std::locale::classic());const auto c=currentConfig();os<<std::setprecision(6)<<(id==ParameterId::Speed&&c.get(id)==0?-c.get(ParameterId::HardLead):c.get(id));numeric_=os.str();
+        SetFocus(hwnd_);InvalidateRect(hwnd_,nullptr,FALSE);
+    }
+    void endNumeric(bool apply){
+        if(!static_cast<unsigned>(numericId_))return;
+        const auto id=numericId_;double value{};
+        const bool negativeSpeed=id==ParameterId::Speed&&!numeric_.empty()&&numeric_[0]=='-';
+        const bool valid=negativeSpeed?parseNumber(std::string_view(numeric_).substr(1),ParameterId::HardLead,value):parseNumber(numeric_,id,value);
+        if(apply&&!valid){numericError_=true;InvalidateRect(hwnd_,nullptr,FALSE);return;}
+        numericId_={};numeric_.clear();numericError_=false;
+        if(apply&&id==ParameterId::Speed){auto c=currentConfig();c.set(id,negativeSpeed?0:value);c.set(ParameterId::HardLead,negativeSpeed?value:0);transaction(c);}
+        else if(apply)edit(id,normalize(id,value),true);
+        InvalidateRect(hwnd_,nullptr,FALSE);
+    }
+    void numericChar(wchar_t ch){
+        if(ch==13){endNumeric(true);return;}if(ch==27){endNumeric(false);return;}
+        if(ch==8){if(numericReplace_)numeric_.clear();else if(!numeric_.empty())numeric_.pop_back();numericReplace_=false;}
+        else if((ch>=L'0'&&ch<=L'9')||ch==L'-'||ch==L'+'||ch==L'.'){
+            if(numericReplace_)numeric_.clear();numericReplace_=false;if(numeric_.size()<24)numeric_.push_back(char(ch));
+        }
+        numericError_=false;InvalidateRect(hwnd_,nullptr,FALSE);
+    }
+    const wchar_t* tooltip(double x,double y)const noexcept{
+        if(undoButton.contains(x,y))return L"Undo last edit (Ctrl+Z)";
+        if(redoButton.contains(x,y))return L"Redo last edit (Ctrl+Y)";
+        if(aButton.contains(x,y)||bButton.contains(x,y))return L"Compare independent A/B snapshots";
+        if(copyButton.contains(x,y))return L"Copy active snapshot to the other";
+        if(openPresetButton.contains(x,y))return L"Open validated AntiVals preset";
+        if(savePresetButton.contains(x,y))return L"Save settings as AntiVals preset";
+        const auto id=dialAt(x,y);
+        if(id==ParameterId::Speed)return L"Retune time; double-click: -3 to 200 ms";
+        if(id==ParameterId::Amount)return L"Correction strength; double-click for exact value";
+        if(id==ParameterId::Sustain)return L"Held-note expression; double-click for exact value";
+        if(reference.contains(x,y))return L"Concert A reference in Hz; wheel or double-click";
+        if(key.contains(x,y)||scale.contains(x,y))return L"Choose scale; keyboard edits individual notes";
+        if(stabilizer.contains(x,y))return L"Stabilize brief note changes";
+        if(hitKey(x,y)>=0)return L"Click: scale note; right-click: quiet reference tone";
+        return nullptr;
+    }
+    void paintWorkflow(Gdiplus::Graphics& g){
+        using namespace Gdiplus;
+        const auto& w=workflow();
+        Font font(L"Segoe UI",12,FontStyleRegular,UnitPixel);
+        StringFormat fmt;fmt.SetAlignment(StringAlignmentCenter);fmt.SetLineAlignment(StringAlignmentCenter);
+        const auto button=[&](antivals::ui::Rect r,const wchar_t* text,bool selected,bool enabled){
+            SolidBrush bg(selected?Color(255,76,58,105):Color(255,36,33,44));
+            SolidBrush fg(enabled?Color(255,235,227,245):Color(255,105,98,117));
+            Pen edge(Color(255,65,59,77),1);
+            g.FillRectangle(&bg,r.x,r.y+3,r.w,r.h-6);g.DrawRectangle(&edge,r.x,r.y+3,r.w,r.h-6);
+            g.DrawString(text,-1,&font,RectF(float(r.x),float(r.y),float(r.w),float(r.h)),&fmt,&fg);
+        };
+        button(undoButton,L"\u21B6",false,w.canUndo());button(redoButton,L"\u21B7",false,w.canRedo());
+        button(aButton,L"A",w.active()==0,true);button(copyButton,w.active()==0?L"\u2192":L"\u2190",false,true);button(bButton,L"B",w.active()==1,true);
+        button(openPresetButton,L"Open",false,true);button(savePresetButton,L"Save",false,true);
+        if(static_cast<unsigned>(numericId_)){
+            const antivals::ui::Rect r=numericId_==ParameterId::Speed?speed:numericId_==ParameterId::Amount?amount:numericId_==ParameterId::Sustain?sustain:reference;
+            RectF box(float(r.x),float(r.y+r.h/2-19),float(r.w),38);
+            SolidBrush bg(Color(255,28,24,37)),ink(Color(255,244,237,255));
+            Pen edge(numericError_?Color(255,234,113,113):Color(255,159,129,211),1.5f);
+            g.FillRectangle(&bg,box);g.DrawRectangle(&edge,box);
+            const std::wstring text(numeric_.begin(),numeric_.end());Font f(L"Segoe UI",20,FontStyleRegular,UnitPixel);
+            g.DrawString(text.c_str(),-1,&f,box,&fmt,&ink);
+        }else if(popupKind_<0&&tip_&&GetTickCount64()-tipSince_>=550&&!static_cast<unsigned>(drag_)){
+            const float x=float(std::clamp(tipX_+9.,4.,double(width-330))),y=float(std::clamp(tipY_+19.,5.,double(height-32)));
+            RectF box(x,y,326,27);SolidBrush bg(Color(248,31,27,42)),ink(Color(255,231,223,243));Pen edge(Color(255,91,77,113),1);
+            g.FillRectangle(&bg,box);g.DrawRectangle(&edge,box);g.DrawString(tip_,-1,&font,box,&fmt,&ink);
+        }
+    }
     std::pair<double,double> logical(int x,int y)const{
         RECT rc{};GetClientRect(hwnd_,&rc);return {double(x)*width/std::max(1L,rc.right),double(y)*height/std::max(1L,rc.bottom)};
     }
@@ -134,13 +269,7 @@ private:
         if(kind==1)edit(ParameterId::ManualMask,normalize(ParameterId::ManualMask,value),true);
         if(kind==2)edit(ParameterId::Reference,normalize(ParameterId::Reference,value),true);
         if(kind==3)edit(ParameterId::ExactMidi,state_.config.get(ParameterId::ExactMidi)?0.:1.,true);
-        if(kind==4){
-            const auto& p=vocalPresets[value];
-            edit(ParameterId::Speed,normalize(ParameterId::Speed,p.speed),true);
-            edit(ParameterId::Amount,normalize(ParameterId::Amount,p.amount),true);
-            edit(ParameterId::Sustain,normalize(ParameterId::Sustain,p.sustain),true);
-            edit(ParameterId::Stabilizer,normalize(ParameterId::Stabilizer,p.stabilizer),true);
-        }
+        if(kind==4){const auto& p=vocalPresets[value];auto c=currentConfig();c.set(ParameterId::Speed,p.speed);c.set(ParameterId::HardLead,0);c.set(ParameterId::Amount,p.amount);c.set(ParameterId::Sustain,p.sustain);c.set(ParameterId::Stabilizer,p.stabilizer);transaction(c);}
     }
     void paintPopup(Gdiplus::Graphics& g){
         if(popupKind_<0)return;
@@ -157,8 +286,12 @@ private:
         }
     }
     void click(int x,int y){
-        auto [px,py]=logical(x,y);if(popupKind_>=0){const auto hit=menuHit(px,py);if(hit>=0){choose(hit);return;}dismiss();}auto id=dialAt(px,py);
-        if(static_cast<unsigned>(id)){drag_=id;dragStart_=normalize(id,state_.config.get(id));dragY_=int(py);controller->beginEdit(static_cast<ParamID>(id));SetCapture(hwnd_);return;}
+        SetFocus(hwnd_);endNumeric(false);tip_=nullptr;auto [px,py]=logical(x,y);if(popupKind_>=0){const auto hit=menuHit(px,py);if(hit>=0){choose(hit);return;}dismiss();}auto id=dialAt(px,py);
+        if(undoButton.contains(px,py)){historyAction(false);return;}if(redoButton.contains(px,py)){historyAction(true);return;}
+        if(aButton.contains(px,py)||bButton.contains(px,py)){chooseSlot(bButton.contains(px,py)?1:0);return;}
+        if(copyButton.contains(px,py)){workflow().copyToOther(currentConfig());return;}
+        if(openPresetButton.contains(px,py)||savePresetButton.contains(px,py)){presetFile(savePresetButton.contains(px,py));return;}
+        if(static_cast<unsigned>(id)){dragBefore_=currentConfig();drag_=id;dragStart_=normalize(id,state_.config.get(id));dragY_=int(py);controller->beginEdit(static_cast<ParamID>(id));SetCapture(hwnd_);return;}
         if(source.contains(px,py)){menu(0,source);return;}
         if(preset.contains(px,py)){menu(4,preset);return;}
         if(scale.contains(px,py)||key.contains(px,py)){menu(1,scale.contains(px,py)?scale:key);return;}
@@ -180,15 +313,19 @@ private:
                 try{
                     if(!self->buffer_||self->buffer_->GetWidth()!=static_cast<UINT>(r.right)||self->buffer_->GetHeight()!=static_cast<UINT>(r.bottom))
                         self->buffer_=std::make_unique<Gdiplus::Bitmap>(r.right,r.bottom,PixelFormat32bppPARGB);
-                    {Gdiplus::Graphics off(self->buffer_.get());off.ScaleTransform(float(r.right)/width,float(r.bottom)/height);self->surface_.paint(off,self->state_);self->paintPopup(off);}
+                    {Gdiplus::Graphics off(self->buffer_.get());off.ScaleTransform(float(r.right)/width,float(r.bottom)/height);self->surface_.paint(off,self->state_);self->paintWorkflow(off);self->paintPopup(off);}
                     Gdiplus::Graphics on(dc);on.DrawImage(self->buffer_.get(),0,0);
                 }catch(...){FillRect(dc,&r,static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));}
             }EndPaint(window,&ps);return 0;}
         case WM_TIMER:self->refresh();return 0;
         case WM_LBUTTONDOWN:self->click(GET_X_LPARAM(l),GET_Y_LPARAM(l));return 0;
-        case WM_KEYDOWN:if(w==VK_ESCAPE&&self->popupKind_>=0){self->dismiss();return 0;}break;
-        case WM_KILLFOCUS:if(self->popupKind_>=0)self->dismiss();break;
-        case WM_MOUSEMOVE:if(self->popupKind_>=0){auto [x,y]=self->logical(GET_X_LPARAM(l),GET_Y_LPARAM(l));const int i=self->menuHit(x,y);if(i!=self->popupHover_){self->popupHover_=i;InvalidateRect(window,nullptr,FALSE);}return 0;}if(static_cast<unsigned>(self->drag_)){auto [x,y]=self->logical(GET_X_LPARAM(l),GET_Y_LPARAM(l));(void)x;self->edit(self->drag_,self->dragStart_+(self->dragY_-y)/((w&MK_SHIFT)?1000.:200.),false);}return 0;
+        case WM_RBUTTONDOWN:{auto [x,y]=self->logical(GET_X_LPARAM(l),GET_Y_LPARAM(l));const int note=hitKey(x,y);if(note>=0){nativeAudition(self->controller,unsigned(60+note));return 0;}break;}
+        case WM_LBUTTONDBLCLK:{auto [x,y]=self->logical(GET_X_LPARAM(l),GET_Y_LPARAM(l));const auto id=dialAt(x,y);if(static_cast<unsigned>(id)){self->beginNumeric(id);return 0;}if(reference.contains(x,y)){self->beginNumeric(ParameterId::Reference);return 0;}break;}
+        case WM_CHAR:if(static_cast<unsigned>(self->numericId_)){self->numericChar(wchar_t(w));return 0;}break;
+        case WM_KEYDOWN:if(w==VK_ESCAPE&&self->popupKind_>=0){self->dismiss();return 0;}if(static_cast<unsigned>(self->numericId_)){if(w==VK_ESCAPE)self->endNumeric(false);return 0;}if(GetKeyState(VK_CONTROL)&0x8000){if(w=='Z'||w=='Y'){self->historyAction(w=='Y');return 0;}}break;
+        case WM_KILLFOCUS:if(self->popupKind_>=0)self->dismiss();self->endNumeric(false);self->tip_=nullptr;break;
+        case WM_MOUSELEAVE:self->tip_=nullptr;InvalidateRect(window,nullptr,FALSE);return 0;
+        case WM_MOUSEMOVE:{auto [x,y]=self->logical(GET_X_LPARAM(l),GET_Y_LPARAM(l));const auto tip=self->tooltip(x,y);if(tip!=self->tip_){self->tip_=tip;self->tipSince_=GetTickCount64();self->tipX_=x;self->tipY_=y;}TRACKMOUSEEVENT track{sizeof(TRACKMOUSEEVENT),TME_LEAVE,window,0};TrackMouseEvent(&track);}if(self->popupKind_>=0){auto [x,y]=self->logical(GET_X_LPARAM(l),GET_Y_LPARAM(l));const int i=self->menuHit(x,y);if(i!=self->popupHover_){self->popupHover_=i;InvalidateRect(window,nullptr,FALSE);}return 0;}if(static_cast<unsigned>(self->drag_)){auto [x,y]=self->logical(GET_X_LPARAM(l),GET_Y_LPARAM(l));(void)x;self->edit(self->drag_,self->dragStart_+(self->dragY_-y)/((w&MK_SHIFT)?1000.:200.),false);}return 0;
         case WM_MOUSEWHEEL:{POINT p{GET_X_LPARAM(l),GET_Y_LPARAM(l)};ScreenToClient(window,&p);auto [x,y]=self->logical(p.x,p.y);const auto id=dialAt(x,y);if(static_cast<unsigned>(id)){const double delta=double(GET_WHEEL_DELTA_WPARAM(w))/WHEEL_DELTA;self->edit(id,normalize(id,self->state_.config.get(id)+delta),true);return 0;}if(reference.contains(x,y)){self->edit(ParameterId::Reference,normalize(ParameterId::Reference,self->state_.config.get(ParameterId::Reference)+(GET_WHEEL_DELTA_WPARAM(w)>0?1:-1)),true);return 0;}break;}
         case WM_LBUTTONUP:self->finishDrag();if(GetCapture()==window)ReleaseCapture();return 0;
         case WM_CAPTURECHANGED:self->finishDrag();return 0;

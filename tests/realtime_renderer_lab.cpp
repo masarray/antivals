@@ -54,6 +54,21 @@ int main(){
     std::cout<<"bridged_seams="<<seamCount<<" entry_delta="<<maxEntryDelta<<" gain_delta="<<maxSeamGain<<" peak="<<maxSeamPeak<<'\n';
     check(seamCount>0&&maxEntryDelta==0,"loss seam continuity");
     check(maxSeamPeak<=3.200001&&maxSeamGain<1e-6,"seam convex peak and gain");
+    // Non-shipping lower-delay comparison: measure coverage, pitch and faults,
+    // never change the shipping 32 ms path on the basis of a synthetic PASS.
+    for(double ms:{8.,10.,16.,24.,32.})for(double hz:{70.,110.,220.,440.}){
+        check(r.prepare(48000,ms),"latency candidate prepare");
+        std::vector<float> pcm(24000);unsigned wet=0;
+        for(int i=0;i<int(pcm.size());++i){
+            const float x=float(.5*std::sin(2*std::numbers::pi*hz*i/48000));
+            pcm[i]=r.push(x,hz,.94,true);
+            check(std::isfinite(pcm[i]),"latency candidate finite");
+            if(i>=12000&&r.mix()>.95)++wet;
+        }
+        const auto output=std::span<const float>(pcm).subspan(12000,12000);
+        const auto measured=pitch(output,48000,hz*.94);
+        std::cout<<"delay_candidate_ms="<<ms<<" hz="<<hz<<" wet_pct="<<100.*wet/12000<<" cents_error="<<1200*std::log2(measured/(hz*.94))<<" faults="<<r.faults()<<'\n';
+    }
     EngineCore e,f;check(e.prepare(48000)&&f.prepare(48000),"engine prepare");
     check(e.set(ParameterId::Speed,0)&&e.set(ParameterId::Amount,100)&&e.set(ParameterId::ManualMask,1<<9),"hard preset");
     std::vector<float> stereo(48000);

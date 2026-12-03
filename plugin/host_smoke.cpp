@@ -119,6 +119,16 @@ int main(int argc,char** argv){
    check(int(ui::denormalize(ParameterId::ManualMask,controller->getParamNormalized(mask)))==(maskBefore^1),"keyboard toggle");
    check(handler->begins==2&&handler->ends==2&&handler->edits>=2,"host gestures");
    const auto click=[&](int x,int y){SendMessageW(child,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(x,y));SendMessageW(child,WM_LBUTTONUP,0,MAKELPARAM(x,y));};
+   const auto dragged=controller->getParamNormalized(speed);
+   click(628,30);check(int(ui::denormalize(ParameterId::ManualMask,controller->getParamNormalized(mask)))==maskBefore,"undo keyboard edit");
+   click(666,30);check(int(ui::denormalize(ParameterId::ManualMask,controller->getParamNormalized(mask)))==(maskBefore^1),"redo keyboard edit");
+   click(773,30);check(std::abs(controller->getParamNormalized(speed)-before)<1e-9,"B snapshot original");
+   click(706,30);check(std::abs(controller->getParamNormalized(speed)-dragged)<1e-9,"A snapshot independent");
+   click(740,30);click(773,30);check(std::abs(controller->getParamNormalized(speed)-dragged)<1e-9,"A to B copy");
+   click(706,30);
+   SendMessageW(child,WM_LBUTTONDBLCLK,MK_LBUTTON,MAKELPARAM(139,295));
+   SendMessageW(child,WM_CHAR,L'-',0);SendMessageW(child,WM_CHAR,L'3',0);SendMessageW(child,WM_CHAR,13,0);
+   check(controller->getParamNormalized(speed)==0&&controller->getParamNormalized(static_cast<ParamID>(ParameterId::HardLead))==1,"numeric negative speed");
    click(420,30);click(420,88); // Hard Tune, second row of nonmodal popup
    check(controller->getParamNormalized(speed)==0&&controller->getParamNormalized(static_cast<ParamID>(ParameterId::Amount))==1,"functional Hard Tune popup");
    click(410,102);click(405,135); // chromatic mask
@@ -154,6 +164,11 @@ int main(int argc,char** argv){
    Sleep(55);SendMessageW(child,WM_TIMER,1,0);
    check(ui::decodeOrb(relay->orb,unsigned(relay->orb>>48),quiet)&&ui::orbMean(quiet,false)==0&&ui::orbMean(quiet,true)==0,"actual PCM silence decay");
    std::cout<<"orb input energy="<<ui::orbMean(loud,false)<<" output energy="<<ui::orbMean(loud,true)<<" silence=0\n";
+   SendMessageW(child,WM_RBUTTONDOWN,MK_RBUTTON,MAKELPARAM(704,665));
+   float previewPeak=0;int previewCrossings=0;float previewPrevious=0;
+   for(int j=0;j<42;++j){check(audio->process(data)==kResultOk,"audition process");for(float x:output){previewPeak=std::max(previewPeak,std::abs(x));if(previewPrevious<=0&&x>0)++previewCrossings;previewPrevious=x;}}
+   check(previewPeak>.024&&previewPeak<.026&&previewCrossings>=87&&previewCrossings<=89&&previewPrevious==0,"audible reference A4 preview");
+   std::cout<<"workflow A/B, undo/redo, numeric negative speed, reference tone peak="<<previewPeak<<" crossings="<<previewCrossings<<" PASS\n";
    // Request/response must work without forwarding output parameter queues.
    check(controllerPeer->notify(nullptr)!=kResultOk,"invalid notification rejected");
    check(controllerPeer->connect(processorPeer)!=kResultOk,"duplicate connection rejected");

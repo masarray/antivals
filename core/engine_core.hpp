@@ -8,7 +8,7 @@ struct RuntimeObservation {
     std::uint64_t sample{};
     double inputHz{},commandCents{},renderRatio{1},wetMix{};
     int targetNote{-1};EffectiveSource source{EffectiveSource::Dry};
-    bool voiced{};std::uint64_t rendererFaults{};
+    bool voiced{};std::uint64_t rendererFaults{};double effectiveSpeedMs{};
 };
 // Single-owner integrated lab. Host/UI must enqueue changes outside this type.
 class EngineCore {
@@ -49,7 +49,7 @@ private:
         const bool dry=config_.get(ParameterId::Bypass)!=0||config_.get(ParameterId::Amount)==0||(config_.get(ParameterId::ManualMask)==0&&static_cast<int>(config_.get(ParameterId::Source))==0);
         const auto y=renderer_.push(input,estimate_.hz,command_.ratio,estimate_.voiced&&command_.target.target.valid,dry);
         const float yr=stereo?right_.push(right,estimate_.hz,command_.ratio,estimate_.voiced&&command_.target.target.valid,dry):0;
-        telemetry_={clock_,estimate_.hz,command_.correctionCents,renderer_.ratio(),renderer_.mix(),command_.target.target.valid?command_.target.target.note:-1,command_.target.source,estimate_.voiced,renderer_.faults()+(stereo?right_.faults():0)};
+        telemetry_={clock_,estimate_.hz,command_.correctionCents,renderer_.ratio(),renderer_.mix(),command_.target.target.valid?command_.target.target.note:-1,command_.target.source,estimate_.voiced,renderer_.faults()+(stereo?right_.faults():0),command_.effectiveSpeedMs};
         return {y,yr};
     }
 public:

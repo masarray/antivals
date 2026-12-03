@@ -39,6 +39,27 @@ int main(){
     require(hard<1e-8,"hard residual");
     require(!intent.update({},801*240,cfg,midi).voiced,"unvoiced intent dry");
     require(cfg.set(ParameterId::Bypass,1),"bypass");require(intent.update({440,.99,true},802*240,cfg,midi).ratio==1,"bypass unity");
+    // Sustain must not reverse its direction or change held-note Amount.
+    for(double sustain:{-100.,0.,100.}){
+        Config c;c.set(ParameterId::Speed,60);c.set(ParameterId::Amount,100);c.set(ParameterId::Sustain,sustain);
+        c.set(ParameterId::ManualMask,1<<9);NoteIntent held;held.prepare(48000);
+        CorrectionIntent o;
+        double minResidual=1e9,maxResidual=-1e9;
+        for(int i=1;i<=1000;++i){
+            const double p=69.30+.35*std::sin(2*std::numbers::pi*6*i*.005);
+            o=held.update({midiToHz(p),.99,true},i*240,c,midi);
+            if(i>600){const double residual=100*(p-69)+o.correctionCents;minResidual=std::min(minResidual,residual);maxResidual=std::max(maxResidual,residual);}
+        }
+        const double expected=sustain<0?200:sustain>0?6:60;
+        require(std::abs(o.effectiveSpeedMs-expected)<1e-8,"adaptive sustain speed");
+        require((maxResidual-minResidual)/70>.75&&(maxResidual-minResidual)/70<1.25,"natural vibrato retained in intent");
+        std::cout<<"sustain="<<sustain<<" effective_ms="<<o.effectiveSpeedMs<<" vibrato_retention="<<(maxResidual-minResidual)/70<<'\n';
+    }
+    {Config lead;lead.set(ParameterId::Speed,0);lead.set(ParameterId::Amount,100);lead.set(ParameterId::ManualMask,1<<9);lead.set(ParameterId::Sustain,0);lead.set(ParameterId::HardLead,3);
+    NoteIntent plain,advanced;plain.prepare(48000);advanced.prepare(48000);Config zero=lead;zero.set(ParameterId::HardLead,0);
+    CorrectionIntent x,y;for(int i=1;i<=5;++i){const auto pitch=PitchEstimate{midiToHz(69.1+.02*i),.99,true};
+        x=plain.update(pitch,i*240,zero,midi,{},0,0,ExpressionMode::Hard);y=advanced.update(pitch,i*240,lead,midi,{},0,0,ExpressionMode::Hard);}
+    require(y.correctionCents<x.correctionCents&&std::abs(y.correctionCents-x.correctionCents)<20&&y.effectiveSpeedMs==0,"bounded negative speed predictor");}
     require(!agreedPitch({{440,.95,true},{220,.95,true}}).voiced,"octave disagreement");
     require(agreedPitch({{440,.95,true},{441,.95,true}}).voiced,"agreement");
     double maxPitch=0,maxDb=0,maxGain=0;std::size_t cases=0;

@@ -85,7 +85,7 @@ void Surface::paint(Graphics& g,const EditorState& s)const{
     const auto src=std::clamp(int(c.get(ParameterId::Source)),0,3);
     label(g,sources[src],270,14,61,33,13,whiteInk,false);
     label(g,presetName(c),373,14,197,33,13,whiteInk);
-    label(g,src==1||src==2?L"MANUAL FALLBACK":L"AUDITION",650,14,200,33,11,muted);
+    // Workflow controls occupy this header region in NativeEditor.
     const bool isBypassed=c.get(ParameterId::Bypass)!=0;
     if(isBypassed)roundFill(g,{978,14,83,33},Color(255,94,68,119),16);
     label(g,isBypassed?L"Bypassed":L"Bypass",978,14,83,33,13,whiteInk);
@@ -100,10 +100,15 @@ void Surface::paint(Graphics& g,const EditorState& s)const{
     ring(g,speedTicks,normalize(ParameterId::Speed,c.get(ParameterId::Speed)));
     ring(g,amountTicks,normalize(ParameterId::Amount,c.get(ParameterId::Amount)));
     ring(g,sustainTicks,normalize(ParameterId::Sustain,c.get(ParameterId::Sustain)));
-    digits(g,a,int(std::lround(c.get(ParameterId::Speed))),139,255,1.10);
+    const double displayedSpeed=c.get(ParameterId::Speed)==0?-c.get(ParameterId::HardLead):c.get(ParameterId::Speed);
+    digits(g,a,int(std::lround(displayedSpeed)),139,255,1.10);
     digits(g,a,int(std::lround(c.get(ParameterId::Amount))),941,174,.85);
     const int sv=int(std::lround(c.get(ParameterId::Sustain)));
     digits(g,a,sv,941,336,sv<=-100?.72:.85);
+    if(s.fresh&&s.effectiveSpeedMs>=0&&!isBypassed){
+        const auto text=std::wstring(L"Effective ~")+std::to_wstring(s.effectiveSpeedMs)+L" ms";
+        label(g,text.c_str(),39,391,200,23,11,accent);
+    }
     const int detected=s.fresh&&s.telemetry.note>=0&&s.telemetry.note<=127?s.telemetry.note:-1;
     // One circular radial waveform and its previous poses. Fixed gradient
     // coordinates keep the palette steady while the shape flexes.

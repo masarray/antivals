@@ -10,9 +10,9 @@ namespace antivals {
 // One audio owner. No allocation, locking, worker, or unbounded search.
 class RealtimeRenderer {
 public:
-    bool prepare(double rate) noexcept {
-        ready_=rate==44100||rate==48000||rate==96000;
-        rate_=ready_?rate:0;delay_=ready_?static_cast<unsigned>(std::ceil(.032*rate)):0;
+    bool prepare(double rate,double delayMs=32) noexcept {
+        ready_=(rate==44100||rate==48000||rate==96000)&&std::isfinite(delayMs)&&delayMs>=5&&delayMs<=32;
+        rate_=ready_?rate:0;delay_=ready_?static_cast<unsigned>(std::ceil(delayMs*.001*rate)):0;
         reset();return ready_;
     }
     void reset() noexcept {
