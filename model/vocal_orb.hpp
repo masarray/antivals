@@ -72,7 +72,7 @@ struct RibbonPose {
 };
 inline constexpr unsigned trailCount=25;
 inline constexpr float trailStep=1.f/60.f;
-inline constexpr float ringX=522.f,ringY=292.f,ringRadius=110.f;
+inline constexpr float ringX=522.f,ringY=292.f,ringRadius=110.f,ringAspect=1.55f;
 struct RibbonMotion {
     std::array<RibbonPose,trailCount> poses{};
     unsigned head{};
@@ -108,7 +108,7 @@ struct RingGeometry {
             +(.35f+6.f*l)*std::sin(5.f*theta-2.f*p+1.1f)
             +6.f*l*detail+5.f*bend*std::sin(2.f*theta+p);
         const float r=ringRadius+4.f*l+34.f*std::tanh(delta/34.f);
-        return {ringX+r*std::cos(theta),ringY+r*std::sin(theta)};
+        return {ringX+ringAspect*r*std::cos(theta),ringY+r*std::sin(theta)};
     }
 };
 // Quiet: sparse, luminous traces close to the ring. Strong vocal: all
@@ -141,5 +141,11 @@ struct EnergyHistory {
         for(unsigned i=0;i<packets*orbBins;++i)push(0,0);
     }
     unsigned at(unsigned row,unsigned column)const noexcept{return rows[row][(head+column)%columns];}
+    // Small spatial interpolation suppresses quantization edges without inventing a signal.
+    float smoothAt(unsigned row,unsigned column)const noexcept{
+        const float center=float(at(row,column));
+        if(center==0.f)return 0.f;
+        return (.7f*center+.15f*at(row,column?column-1:column)+.15f*at(row,std::min(column+1,columns-1)))/15.f;
+    }
 };
 }

@@ -30,11 +30,12 @@ int main(){
     const auto range=[](const RibbonPose& p){
         const RingGeometry g(p);float lo=1000,hi=0;
         const auto first=g.point(0),last=g.point(ribbonSegments);check(first.x==last.x&&first.y==last.y);
-        for(int i=0;i<=ribbonSegments;++i){const auto v=g.point(i);const float r=std::hypot(v.x-ringX,v.y-ringY);
+        for(int i=0;i<=ribbonSegments;++i){const auto v=g.point(i);const float r=std::hypot((v.x-ringX)/ringAspect,v.y-ringY);
             check(std::isfinite(r)&&r>=75&&r<=149);lo=std::min(lo,r);hi=std::max(hi,r);}
         return hi-lo;
     };
     idleRange=range(motion.at(0));check(idleRange<7);
+    { const RingGeometry g(motion.at(0));const auto x=g.point(0),y=g.point(ribbonSegments/4);check(std::abs(x.x-ringX)>1.45f*std::abs(y.y-ringY)); }
     motion.advance(bOrb,-80,.9f,trailStep);const auto first=motion.at(0);
     motion.advance(bOrb,-80,.9f,trailStep);check(motion.at(1)==first&&motion.at(0)!=first);
     for(int i=0;i<120;++i){motion.advance(bOrb,-80,.9f,trailStep);activeRange=std::max(activeRange,range(motion.at(0)));}
@@ -48,6 +49,8 @@ int main(){
     history.append(bOrb);
     check(history.nonzero>0&&history.at(0,EnergyHistory::columns-1)==unsigned(std::lround(bOrb[5]*15)));
     check(history.at(1,EnergyHistory::columns-1)==unsigned(std::lround(bOrb[11]*15)));
+    check(history.smoothAt(0,EnergyHistory::columns-1)>0&&history.smoothAt(0,0)==0);
+    check(majorRootForMask(scaleMask(4,true))==7&&majorRootForMask(4095)==-1);
     history.gap(1);check(history.at(0,EnergyHistory::columns-1)==0&&history.nonzero>0);
     for(unsigned i=0;i<EnergyHistory::columns;++i)history.push(0,0);
     check(history.nonzero==0&&history.head==0);

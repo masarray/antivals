@@ -19,5 +19,9 @@ public:
 private:
     ULONG_PTR token_{};IStream* stream_{};
     std::unique_ptr<Gdiplus::Bitmap> atlas_;
+    mutable std::array<std::unique_ptr<Gdiplus::Bitmap>,2> historyStrips_{};
+    mutable EnergyHistory cachedHistory_{};
+    mutable bool historyValid_{};
+    void paintHistory(Gdiplus::Graphics&,const EnergyHistory&)const;
 };
 }

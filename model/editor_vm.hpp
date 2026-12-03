@@ -30,7 +30,7 @@ inline LiveFrame unpackLive(std::uint64_t v)noexcept{
 }
 struct EditorState {Config config{};Telemetry telemetry{};bool fresh{};int renderedCents{},wet{};unsigned serial{};bool detailed{};std::array<int,80> history{};unsigned historyCount{},historyHead{};OrbLevels orb{};bool orbAvailable{};EnergyHistory energyHistory{};float ribbonCents{},ribbonWet{};RibbonMotion ribbonMotion{};};
 struct VocalPreset {const wchar_t* name;double speed,amount,sustain;int stabilizer;};
-inline constexpr std::array<VocalPreset,3> vocalPresets{{{L"Natural Vocal",45,85,40,1},{L"Hard Tune",0,100,0,0},{L"Gentle Vocal",95,55,65,2}}};
+inline constexpr std::array<VocalPreset,5> vocalPresets{{{L"Natural Vocal",45,85,40,1},{L"Hard Tune",0,100,0,0},{L"Gentle Vocal",95,55,65,2},{L"Tight Vocal",12,100,0,1},{L"Expressive Vocal",18,85,-65,1}}};
 inline const wchar_t* presetName(const Config& c)noexcept{
     for(const auto& p:vocalPresets)if(c.get(ParameterId::Speed)==p.speed&&c.get(ParameterId::Amount)==p.amount&&c.get(ParameterId::Sustain)==p.sustain&&c.get(ParameterId::Stabilizer)==p.stabilizer)return p.name;
     return L"Custom Vocal";
@@ -42,6 +42,8 @@ constexpr int scaleMask(int root,bool naturalMinor)noexcept{
     int mask=0;for(int n:naturalMinor?minor:major)mask|=1<<((root+n)%12);
     return mask;
 }
+// A note mask cannot distinguish relative major/minor. Display both rather than inventing a key.
+inline int majorRootForMask(int mask)noexcept{for(int root=0;root<12;++root)if(scaleMask(root,false)==mask)return root;return -1;}
 inline double normalize(ParameterId id,double value)noexcept{
     const auto& p=parameterSchema[static_cast<unsigned>(id)-1];return std::clamp((value-p.min)/(p.max-p.min),0.,1.);
 }

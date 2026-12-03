@@ -38,7 +38,7 @@ void digits(Graphics& g,Bitmap& atlas,int value,int cx,int top,double glyphScale
     for(std::size_t i=0;i<s.size();++i){int d=s[i]==L'-'?10:s[i]-L'0';crop(g,atlas,{start+int(i)*step,top,w,h},d*24+2,850,18,37);}
 }
 }
-Surface::~Surface(){atlas_.reset();if(stream_)stream_->Release();if(token_)GdiplusShutdown(token_);}
+Surface::~Surface(){for(auto& strip:historyStrips_)strip.reset();atlas_.reset();if(stream_)stream_->Release();if(token_)GdiplusShutdown(token_);}
 bool Surface::open()noexcept{
     if(atlas_)return true;if(token_)return false;
     GdiplusStartupInput input;if(GdiplusStartup(&token_,&input,nullptr)!=Ok){token_=0;return false;}
@@ -52,6 +52,29 @@ bool Surface::open()noexcept{
     try{atlas_=std::make_unique<Bitmap>(stream_);}catch(...){return false;}
     if(atlas_->GetLastStatus()!=Ok||atlas_->GetWidth()!=1080||atlas_->GetHeight()!=900){atlas_.reset();return false;}
     return true;
+}
+void Surface::paintHistory(Graphics& g,const EnergyHistory& history)const{
+    if(!history.nonzero){historyValid_=false;return;}
+    for(auto& strip:historyStrips_){
+        if(!strip)strip=std::make_unique<Bitmap>(EnergyHistory::columns,1,PixelFormat32bppARGB);
+        if(strip->GetLastStatus()!=Ok){strip.reset();historyValid_=false;return;}
+    }
+    if(!historyValid_||cachedHistory_!=history){
+        for(unsigned row=0;row<2;++row)for(unsigned col=0;col<EnergyHistory::columns;++col){
+            const float level=history.smoothAt(row,col);
+            const float blend=std::clamp((level-.4f)/.6f,0.f,1.f);
+            const BYTE alpha=BYTE(std::lround(220.f*level*level));
+            const BYTE r=BYTE(179.f+(136.f-179.f)*blend),gc=BYTE(160.f+(220.f-160.f)*blend),b=BYTE(255.f+(230.f-255.f)*blend);
+            if(historyStrips_[row]->SetPixel(col,0,Color(alpha,r,gc,b))!=Ok){historyValid_=false;return;}
+        }
+        cachedHistory_=history;historyValid_=true;
+    }
+    ImageAttributes attributes;attributes.SetWrapMode(WrapModeTileFlipXY);
+    const auto previous=g.GetInterpolationMode();g.SetInterpolationMode(InterpolationModeBilinear);
+    for(unsigned row=0;row<2;++row)
+        g.DrawImage(historyStrips_[row].get(),RectF(365.f,497.f+18.f*row,609.f,16.f),
+            0.f,0.f,float(EnergyHistory::columns),1.f,UnitPixel,&attributes);
+    g.SetInterpolationMode(previous);
 }
 void Surface::paint(Graphics& g,const EditorState& s)const{
     if(!atlas_)return;
@@ -67,8 +90,10 @@ void Surface::paint(Graphics& g,const EditorState& s)const{
     if(isBypassed)roundFill(g,{978,14,83,33},Color(255,94,68,119),16);
     label(g,isBypassed?L"Bypassed":L"Bypass",978,14,83,33,13,whiteInk);
     const int mask=int(c.get(ParameterId::ManualMask));
-    label(g,L"Select",254,88,74,28,13,whiteInk,false);
-    label(g,mask==4095?L"Chromatic":L"Custom",375,88,115,28,13,whiteInk,false);
+    const int root=majorRootForMask(mask);
+    const auto keys=root<0?std::wstring(L"Select"):std::wstring(notes[root])+L" / "+notes[(root+9)%12];
+    label(g,keys.c_str(),254,88,74,28,13,whiteInk,false);
+    label(g,mask==4095?L"Chromatic":root>=0?L"Maj / Min":L"Custom",375,88,115,28,13,whiteInk,false);
     auto tuning=std::to_wstring(int(std::lround(c.get(ParameterId::Reference))))+L" Hz";
     label(g,tuning.c_str(),737,88,101,28,13,whiteInk,false);
     label(g,c.get(ParameterId::ExactMidi)?L"Advanced \u00b7 Exact":L"Advanced",890,88,140,28,13,whiteInk,false);
@@ -95,7 +120,7 @@ void Surface::paint(Graphics& g,const EditorState& s)const{
         colors[4]=colors[3];positions[4]=1.f;
         LinearGradientBrush gradient(PointF(0.f,0.f),PointF(1.1f,.88f),colors[0],colors[4]);
         gradient.SetInterpolationColors(colors,positions,5);
-        Matrix transform(288.f,0.f,0.f,288.f,ringX-144.f,ringY-144.f);
+        Matrix transform(288.f*ringAspect,0.f,0.f,288.f,ringX-144.f*ringAspect,ringY-144.f);
         gradient.SetTransform(&transform);
         if(age==0){
             Pen halo(Color(BYTE(12+12*pose.activity),104,128,240),12.f);g.DrawLines(&halo,points.data(),int(points.size()));
@@ -117,22 +142,7 @@ void Surface::paint(Graphics& g,const EditorState& s)const{
         label(g,s.fresh?L"No voiced input":L"Waiting for host pitch data",272,316,500,31,18,Color(255,213,188,255));
         label(g,isBypassed?L"BYPASSED":s.fresh?L"LISTENING":L"NO TELEMETRY",272,346,500,18,10,muted);
     }
-    // Two original luminous strips. Batch rectangles by measured energy code;
-    // empty history has no artificial activity and no extra status text.
-    if(s.energyHistory.nonzero){
-        std::array<RectF,EnergyHistory::columns*2> cells{};
-        for(unsigned code=1;code<=15;++code){
-            unsigned count=0;
-            for(unsigned row=0;row<2;++row)for(unsigned col=0;col<EnergyHistory::columns;++col)
-                if(s.energyHistory.at(row,col)==code)cells[count++]=RectF(365.f+3.015f*col,497.f+18.f*row,2.65f,16.f);
-            if(!count)continue;
-            const float level=float(code)/15.f;
-            const BYTE alpha=BYTE(std::lround(190.f*level*level));
-            const float blend=std::clamp((level-.5f)*2.f,0.f,1.f);
-            const BYTE r=BYTE(179.f+(136.f-179.f)*blend),gc=BYTE(160.f+(199.f-160.f)*blend),b=BYTE(255.f+(218.f-255.f)*blend);
-            SolidBrush ink(Color(alpha,r,gc,b));g.FillRectangles(&ink,cells.data(),int(count));
-        }
-    }
+    paintHistory(g,s.energyHistory);
     const wchar_t* st[]={L"Off",L"Short",L"Mid",L"Long"};
     const int selected=int(c.get(ParameterId::Stabilizer));
     for(int i=0;i<4;++i){if(i==selected)roundFill(g,{24+70*i,506,70,26},Color(255,102,79,139),13);label(g,st[i],24+70*i,504,70,30,12,i==selected?whiteInk:muted);}
