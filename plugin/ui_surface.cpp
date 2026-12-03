@@ -80,44 +80,65 @@ void Surface::paint(Graphics& g,const EditorState& s)const{
     const int sv=int(std::lround(c.get(ParameterId::Sustain)));
     digits(g,a,sv,941,336,sv<=-100?.72:.85);
     const int detected=s.fresh&&s.telemetry.note>=0&&s.telemetry.note<=127?s.telemetry.note:-1;
-    // All signature paths are generated from actual input/output RMS bins.
-    // The SVG atlas retains only the halo; no baked-in waveform remains.
-    for(int j=0;j<orbRings;++j){
-        const bool out=j>=orbRings/2;const float level=orbMean(s.orb,out);
-        if(level<.003f)continue;
-        std::array<PointF,orbSegments+1> points{};
-        for(int i=0;i<=orbSegments;++i){const auto p=orbPoint(s.orb,j,i,float(s.renderedCents),float(s.wet)/100.f);points[i]=PointF(p.x,p.y);}
-        const auto strength=std::clamp(level,0.f,1.f);
-        const int k=j%(orbRings/2);const BYTE alpha=BYTE((55+145*strength)*(.65+.05*k));
-        const BYTE r=out?147:198,gc=out?230:166,b=out?221:255;
-        Pen glow(Color(BYTE(alpha*.12),r,gc,b),4.2f);g.DrawLines(&glow,points.data(),int(points.size()));
-        Pen line(Color(alpha,r,gc,b),1.15f);g.DrawLines(&line,points.data(),int(points.size()));
+    // Geometry and individual stroke styles are compiled from the canonical SVG.
+    // Animate only those original paths, with a dim, undistorted rest pose.
+    static_assert(std::size(masterRibbon)==ribbonCount);
+    static_assert(std::size(masterRibbon[0].points)==ribbonSegments+1);
+    const float inputLevel=orbMean(s.orb,false),outputLevel=orbMean(s.orb,true);
+    for(int j=0;j<ribbonCount;++j){
+        const auto& curve=masterRibbon[j];
+        const float mix=float(j)/(ribbonCount-1),level=inputLevel+(outputLevel-inputLevel)*mix;
+        const float brightness=.23f+.77f*std::min(1.f,level*1.5f);
+        std::array<PointF,ribbonSegments+1> points{};
+        float x0=10000.f,y0=10000.f,x1=-10000.f,y1=-10000.f;
+        for(int i=0;i<=ribbonSegments;++i){
+            const auto p=deformRibbon({curve.points[i].x,curve.points[i].y},s.orb,j,i,s.ribbonCents,s.ribbonWet);
+            points[i]=PointF(p.x,p.y);x0=std::min(x0,p.x);x1=std::max(x1,p.x);y0=std::min(y0,p.y);y1=std::max(y1,p.y);
+        }
+        // SVG object-bounding-box gradient, transformed into the deformed path's bounds.
+        // Extended endpoint preserves pad behavior at the far corner.
+        const auto opacity=BYTE(std::clamp(std::lround(255.f*curve.opacity*brightness),0l,255l));
+        Color colors[5];REAL positions[5];
+        for(unsigned k=0;k<4;++k){const auto& stop=masterRibbonStops[k];colors[k]=Color(opacity,BYTE(stop.r),BYTE(stop.g),BYTE(stop.b));positions[k]=stop.position/1.1f;}
+        colors[4]=colors[3];positions[4]=1.f;
+        LinearGradientBrush gradient(PointF(0.f,0.f),PointF(1.1f,.88f),colors[0],colors[4]);
+        gradient.SetInterpolationColors(colors,positions,5);
+        Matrix transform(std::max(1.f,x1-x0),0.f,0.f,std::max(1.f,y1-y0),x0,y0);
+        gradient.SetTransform(&transform);
+        if(curve.width>1.f&&level>.05f){
+            Pen glow(Color(BYTE(opacity*.12f),182,139,241),2.5f);g.DrawLines(&glow,points.data(),int(points.size()));
+        }
+        Pen line(&gradient,curve.width);g.DrawLines(&line,points.data(),int(points.size()));
     }
     if(detected>=0){
         const auto note=std::wstring(notes[detected%12])+std::to_wstring(detected/12-1);
         label(g,note.c_str(),272,240,500,80,65,whiteInk);
-        auto cents=std::to_wstring(s.detailed?s.renderedCents:s.telemetry.commandCents)+(s.detailed?L" cents applied ratio":L" cents command");
+        const int value=s.detailed?s.renderedCents:s.telemetry.commandCents;
+        auto cents=(value<0?std::wstring(L"\u2212"):value>0?std::wstring(L"+"):std::wstring())+std::to_wstring(std::abs(value))+L" cents";
         label(g,cents.c_str(),272,316,500,31,18,Color(255,213,188,255));
-        const auto status=isBypassed?std::wstring(L"BYPASSED"):s.detailed?std::wstring(s.wet>0?L"CORRECTING · WET ":L"DETECTED · DRY ")+std::to_wstring(s.wet)+L"%":std::wstring(L"DETECTED · HOST TELEMETRY");
+        const auto status=isBypassed?std::wstring(L"BYPASSED"):s.detailed&&s.wet>0?std::wstring(L"CORRECTING"):std::wstring(L"DETECTED");
         label(g,status.c_str(),272,346,500,18,10,accent);
     }else{
         label(g,L"\u2014",272,240,500,80,65,whiteInk);
         label(g,s.fresh?L"No voiced input":L"Waiting for host pitch data",272,316,500,31,18,Color(255,213,188,255));
         label(g,isBypassed?L"BYPASSED":s.fresh?L"LISTENING":L"NO TELEMETRY",272,346,500,18,10,muted);
     }
-    label(g,L"CORR",323,495,38,39,10,muted);
-    if(s.orbAvailable&&s.fresh){label(g,L"IN",390,421,40,18,10,Color(255,198,166,255));label(g,L"OUT",612,421,40,18,10,accent);}
-    if(s.fresh&&s.detailed&&s.historyCount){
-        Pen zero(Color(90,140,130,156),1.f);g.DrawLine(&zero,368.f,514.f,971.f,514.f);
-        Pen line(Color(230,183,159,248),1.5f);
-        for(unsigned i=1;i<s.historyCount;++i){
-            const auto k=(s.historyHead+s.history.size()-s.historyCount+i)%s.history.size(),prev=(k+s.history.size()-1)%s.history.size();
-            if(s.history[k]==1000||s.history[prev]==1000)continue;
-            const float x=970.f-float(s.historyCount-1-i)*7.5f;
-            const auto y=[](int cents){return 514.f-std::clamp(float(cents)/100.f,-1.f,1.f)*15.f;};
-            g.DrawLine(&line,x-7.5f,y(s.history[prev]),x,y(s.history[k]));
+    // Two original luminous strips. Batch rectangles by measured energy code;
+    // empty history has no artificial activity and no extra status text.
+    if(s.energyHistory.nonzero){
+        std::array<RectF,EnergyHistory::columns*2> cells{};
+        for(unsigned code=1;code<=15;++code){
+            unsigned count=0;
+            for(unsigned row=0;row<2;++row)for(unsigned col=0;col<EnergyHistory::columns;++col)
+                if(s.energyHistory.at(row,col)==code)cells[count++]=RectF(365.f+3.015f*col,497.f+18.f*row,2.65f,16.f);
+            if(!count)continue;
+            const float level=float(code)/15.f;
+            const BYTE alpha=BYTE(std::lround(190.f*level*level));
+            const float blend=std::clamp((level-.5f)*2.f,0.f,1.f);
+            const BYTE r=BYTE(179.f+(136.f-179.f)*blend),gc=BYTE(160.f+(199.f-160.f)*blend),b=BYTE(255.f+(218.f-255.f)*blend);
+            SolidBrush ink(Color(alpha,r,gc,b));g.FillRectangles(&ink,cells.data(),int(count));
         }
-    }else label(g,s.fresh?L"Waiting for applied-ratio data":L"No live correction history",363,495,613,39,11,muted);
+    }
     const wchar_t* st[]={L"Off",L"Short",L"Mid",L"Long"};
     const int selected=int(c.get(ParameterId::Stabilizer));
     for(int i=0;i<4;++i){if(i==selected)roundFill(g,{24+70*i,506,70,26},Color(255,102,79,139),13);label(g,st[i],24+70*i,504,70,30,12,i==selected?whiteInk:muted);}

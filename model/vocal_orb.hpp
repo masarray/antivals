@@ -54,26 +54,47 @@ inline bool smoothOrb(OrbLevels& current,const OrbLevels& target,float dt)noexce
     }return changed;
 }
 struct OrbPoint {float x{},y{};};
-inline constexpr int orbRings=16,orbSegments=128;
+inline constexpr int ribbonCount=25,ribbonSegments=160;
 inline float orbMean(const OrbLevels& a,bool output)noexcept{
     float sum=0;for(unsigned i=0;i<orbBins;++i)sum+=a[i+(output?orbBins:0)];return sum/orbBins;
 }
-// Circular interpolation of recent RMS. This is an expressive envelope,
-// not an FFT or an oscilloscope. No phase/time-driven fake animation.
 inline float orbEnvelope(const OrbLevels& a,bool output,float t)noexcept{
     const float base=t*orbBins;const int i=int(std::floor(base));
     const float f=base-i,w=f*f*(3-2*f);const unsigned k=unsigned((i%int(orbBins)+int(orbBins))%int(orbBins)),off=output?orbBins:0;
     return a[off+k]+w*(a[off+(k+1)%orbBins]-a[off+k]);
 }
-inline OrbPoint orbPoint(const OrbLevels& a,int ring,int segment,float correction,float wet)noexcept{
-    const bool output=ring>=orbRings/2;const int j=ring%(orbRings/2);
-    const float t=float(segment%orbSegments)/orbSegments,theta=2*std::numbers::pi_v<float>*t;
-    const float level=orbMean(a,output),env=orbEnvelope(a,output,t+j*.046f);
-    const float shape=orbEnvelope(a,output,t+j*.079f+.31f)-level;
-    const float bend=output?std::clamp(correction/100.f,-1.f,1.f)*std::clamp(wet,0.f,1.f):0.f;
-    const float radius=std::clamp(84.f+4.2f*j+(output?-4.f:5.f)+18.f*level
-        +23.f*(env-level)+11.f*shape*std::sin(3*theta+j*.38f)
-        +9.f*bend*std::sin(2*theta+j*.21f),62.f,143.f);
-    return {522.f+radius*1.35f*std::cos(theta),292.f+radius*std::sin(theta)};
+// The SVG twisted ribbon is the rest shape. Preserve its ordered curves and closure.
+inline OrbPoint deformRibbon(OrbPoint p,const OrbLevels& a,int ring,int segment,float correction,float wet)noexcept{
+    const float mix=float(ring)/(ribbonCount-1),t=float(segment%ribbonSegments)/ribbonSegments;
+    const float meanIn=orbMean(a,false),meanOut=orbMean(a,true);
+    const float level=meanIn+(meanOut-meanIn)*mix;
+    const float u=orbEnvelope(a,false,t+mix*.12f)-meanIn;
+    const float v=orbEnvelope(a,true,t+mix*.12f)-meanOut;
+    const float detail=u+(v-u)*mix;
+    const float bend=std::clamp(correction/100.f,-1.f,1.f)*std::clamp(wet,0.f,1.f)*mix*level;
+    const float wave=std::sin(2*std::numbers::pi_v<float>*t);
+    return {p.x+(p.x-522.f)*(.04f*level+.045f*detail)+6.f*bend*wave,
+            p.y+(p.y-296.f)*(.065f*level)+16.f*detail+9.f*bend*wave};
 }
+struct EnergyHistory {
+    static constexpr unsigned columns=202;
+    std::array<std::array<std::uint8_t,columns>,2> rows{};
+    unsigned head{},nonzero{};
+    bool operator==(const EnergyHistory&)const noexcept=default;
+    void push(unsigned in,unsigned out)noexcept{
+        const std::array<unsigned,2> values{std::min(in,15u),std::min(out,15u)};
+        if(!nonzero&&!values[0]&&!values[1])return;
+        for(unsigned r=0;r<2;++r){nonzero-=rows[r][head]!=0;rows[r][head]=static_cast<std::uint8_t>(values[r]);nonzero+=rows[r][head]!=0;}
+        head=(head+1)%columns;
+        if(!nonzero)head=0;
+    }
+    void append(const OrbLevels& levels)noexcept{
+        for(unsigned i=0;i<orbBins;++i)push(unsigned(std::lround(std::clamp(levels[i],0.f,1.f)*15)),unsigned(std::lround(std::clamp(levels[i+orbBins],0.f,1.f)*15)));
+    }
+    void gap(unsigned packets)noexcept{
+        if(packets>=columns/orbBins+1){*this={};return;}
+        for(unsigned i=0;i<packets*orbBins;++i)push(0,0);
+    }
+    unsigned at(unsigned row,unsigned column)const noexcept{return rows[row][(head+column)%columns];}
+};
 }

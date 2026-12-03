@@ -25,7 +25,7 @@ public:
         if(!hwnd_){close();return kResultFalse;}
         const auto result=EditorView::attached(parent,type);
         if(result!=kResultTrue){close();return result;}
-        lastTelemetry_=controller->getParamNormalized(telemetryId);lastPacket_=0;lastLive_=0;lastPoll_=lastTick_=0;orbTarget_={};state_=EditorState{};
+        lastTelemetry_=controller->getParamNormalized(telemetryId);lastPacket_=0;lastLive_=0;haveOrbSerial_=false;lastPoll_=lastTick_=0;orbTarget_={};state_=EditorState{};
         refresh(true);SetTimer(hwnd_,1,16,nullptr);
         return result;
     }
@@ -40,7 +40,7 @@ private:
     struct PopupItem {std::wstring title;int value;};
     std::vector<PopupItem> popup_;Rect popupRect_{};int popupKind_{-1},popupHover_{-1},popupRows_{};
     int hoverControl_{-1};
-    std::uint64_t lastLive_{};ULONGLONG lastPoll_{},lastTick_{};OrbLevels orbTarget_{};
+    std::uint64_t lastLive_{};unsigned lastOrbSerial_{};bool haveOrbSerial_{};ULONGLONG lastPoll_{},lastTick_{};OrbLevels orbTarget_{};
     Surface surface_;EditorState state_{};std::unique_ptr<Gdiplus::Bitmap> buffer_;
     double lastTelemetry_=0,dragStart_{};ULONGLONG lastPacket_{};int dragY_{};ParameterId drag_{};
     void close(){
@@ -68,9 +68,20 @@ private:
             if(std::isfinite(value)&&value!=lastTelemetry_){next.telemetry=unpackTelemetry(value);lastTelemetry_=value;lastPacket_=now;next.serial++;next.detailed=false;}
         }
         next.fresh=lastPacket_&&now-lastPacket_<600;
-        if(poll&&live){const auto frame=unpackLive(live);if(decodeOrb(packet.orb,frame.serial,orbTarget_))next.orbAvailable=true;}
-        if(!next.fresh){next.historyCount=0;next.wet=0;orbTarget_={};}
-        if(!force){const float dt=lastTick_?float(now-lastTick_)*.001f:.016f;lastTick_=now;smoothOrb(next.orb,orbTarget_,dt);}
+        if(poll&&live){const auto frame=unpackLive(live);if(decodeOrb(packet.orb,frame.serial,orbTarget_)){
+            next.orbAvailable=true;
+            if(!haveOrbSerial_||frame.serial!=lastOrbSerial_){
+                if(haveOrbSerial_){const unsigned delta=(frame.serial-lastOrbSerial_)&65535u;if(delta>1)next.energyHistory.gap(delta-1);}
+                next.energyHistory.append(orbTarget_);lastOrbSerial_=frame.serial;haveOrbSerial_=true;
+            }
+        }}
+        if(!next.fresh){next.historyCount=0;next.wet=0;orbTarget_={};haveOrbSerial_=false;next.energyHistory={};}
+        if(!force){const float dt=lastTick_?float(now-lastTick_)*.001f:.016f;lastTick_=now;smoothOrb(next.orb,orbTarget_,dt);
+            const float k=1-std::exp(-std::clamp(dt,0.f,.1f)/.055f);
+            const auto ease=[k](float value,float target){return std::abs(value-target)<.01f?target:value+k*(target-value);};
+            next.ribbonCents=ease(next.ribbonCents,next.fresh?float(next.renderedCents):0.f);
+            next.ribbonWet=ease(next.ribbonWet,next.fresh?float(next.wet)/100.f:0.f);
+        }
         const bool changed=force||!same(next,state_);state_=next;if(changed&&hwnd_)InvalidateRect(hwnd_,nullptr,FALSE);
     }
     void edit(ParameterId id,double normalized,bool oneShot){

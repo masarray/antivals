@@ -25,6 +25,26 @@ setup=find(root,"musical-setup")
 remove(setup,lambda c:c.tag==tag("text") and c.get("y")=="106")
 remove(setup,lambda c:c.get("id") in ("setup-chevron-0","setup-chevron-3"))
 text(setup,33,106,"Auto · 70–1000 Hz",13,"#aaa3b7");text(setup,537,106,"Lab · 32 ms",13,"#dcd5ec")
+# Compile the approved vector paths, preserving the actual stroke styles.
+ribbon=[]
+wave_group=next(c for c in find(source,"pitch-spectrum") if c.tag==tag("g"))
+translation=re.fullmatch(r"translate\(([-\d.]+) ([-\d.]+)\)",wave_group.get("transform",""))
+if not translation:raise ValueError("Unexpected ribbon transform")
+tx,ty=map(float,translation.groups())
+for p in wave_group:
+    if p.tag!=tag("path"):continue
+    if p.get("stroke")!="url(#wave)" or not re.fullmatch(r"[MLZ\d.\s-]+",p.get("d","")):raise ValueError("Unexpected ribbon path")
+    numbers=list(map(float,re.findall(r"-?\d+(?:\.\d+)?",p.get("d",""))))
+    pts=[(x+tx,y+ty) for x,y in zip(numbers[::2],numbers[1::2])]
+    if len(pts)!=161 or pts[0]!=pts[-1]:raise ValueError("Ribbon closure/length")
+    ribbon.append((float(p.get("stroke-width")),float(p.get("opacity")),pts))
+if len(ribbon)!=25:raise ValueError("Ribbon count")
+gradient=find(source,"wave")
+stops=[]
+for c in gradient:
+    rgb=c.get("stop-color").lstrip("#")
+    stops.append((float(c.get("offset","0")),int(rgb[0:2],16),int(rgb[2:4],16),int(rgb[4:6],16)))
+if len(stops)!=4:raise ValueError("Wave gradient count")
 remove(find(root,"pitch-spectrum"),lambda c:c.tag in (tag("text"),tag("circle"),tag("path")))
 ticks=[]
 for dial in ("speed","amount","sustain"):
@@ -38,7 +58,7 @@ for dial in ("speed","amount","sustain"):
     if len(a) not in (82,66):raise ValueError("Tick count")
     ticks.append((dial,a));remove(g,lambda c:c.get("id")==dial+"-dial-digital-value")
 mode=find(root,"mode-and-heatmap")
-remove(mode,lambda c:(c.tag==tag("rect") and (c.get("y")=="506" or (float(c.get("x","0"))>=365 and 497<=float(c.get("y","0"))<=532))) or (c.tag==tag("text") and c.text in ("Off","Short","Mid","Long","IN","OUT")))
+remove(mode,lambda c:(c.tag==tag("rect") and (c.get("y")=="506" or (float(c.get("x","0"))>=365 and 497<=float(c.get("y","0"))<=532))) or (c.tag==tag("text") and c.text in ("Off","Short","Mid","Long")))
 scale=find(root,"scale-editor")
 remove(scale,lambda c:c.get("id","").startswith(("white-","black-")) or (c.tag==tag("text") and c.text in ("E","ROOT NOTE","Audition")) or (c.tag==tag("rect") and c.get("x")=="923") or (c.tag==tag("path") and c.get("d","").startswith("M943 649")))
 text(scale,982,586,"SCALE MASK",10,"#b0a5bc","middle");text(scale,982,658,"Manual notes",12,"#aaa3b7","middle")
@@ -58,4 +78,9 @@ with (target/"ui_ticks.hpp").open("w",encoding="utf-8") as out:
         out.write(f"inline constexpr Tick {name}Ticks[]={{\n")
         for row in values:out.write("{"+",".join(f"{v:.4f}f" for v in row)+"},\n")
         out.write("};\n")
-    out.write("}\n")
+    out.write("struct RibbonVertex{float x,y;};\nstruct RibbonCurve{float width,opacity;RibbonVertex points[161];};\ninline constexpr RibbonCurve masterRibbon[]={\n")
+    for width,opacity,pts in ribbon:
+        out.write("{"+f"{width:.4f}f,{opacity:.6f}f"+",{"+",".join("{"+f"{x:.2f}f,{y:.2f}f"+"}" for x,y in pts)+"}},\n")
+    out.write("};\nstruct RibbonStop{float position;unsigned r,g,b;};\ninline constexpr RibbonStop masterRibbonStops[]={\n")
+    for pos,r,g,b in stops:out.write("{"+f"{pos:.4f}f,{r},{g},{b}"+"},\n")
+    out.write("};\n}\n")

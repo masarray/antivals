@@ -21,9 +21,25 @@ int main(){
     for(int i=0;i<2400;++i){float x=.02f+.5f*float(i/400)/5;cap.push(x,-x,x*.5f,-x*.5f,true);}
     check(decodeOrb(cap.packet(13),13,bOrb)&&bOrb[0]<bOrb[5]&&orbMean(bOrb,false)>orbMean(bOrb,true));
     check(smoothOrb(aOrb,bOrb,.016f)&&aOrb[0]<bOrb[0]);
-    for(int j=0;j<orbRings;++j)for(int i=0;i<=orbSegments;++i){auto p=orbPoint(bOrb,j,i,-80,.9f);check(p.x>=272&&p.x<=772&&p.y>=143&&p.y<=449);}
-    const auto p=orbPoint(bOrb,1,0,0,0),q=orbPoint(bOrb,1,orbSegments,0,0);check(p.x==q.x&&p.y==q.y);
+    const OrbPoint base{735.f,300.f};
+    const OrbLevels idle{};
+    for(int j=0;j<ribbonCount;++j)for(int i=0;i<=ribbonSegments;++i){
+        const auto p=deformRibbon(base,idle,j,i,-80,.9f);
+        check(p.x==base.x&&p.y==base.y);
+        const auto q=deformRibbon(base,bOrb,j,i,-80,.9f);
+        check(std::isfinite(q.x)&&std::isfinite(q.y)&&std::abs(q.x-base.x)<30&&std::abs(q.y-base.y)<30);
+    }
+    const auto p=deformRibbon(base,bOrb,1,0,0,0),q=deformRibbon(base,bOrb,1,ribbonSegments,0,0);
+    check(p.x==q.x&&p.y==q.y&&(p.x!=base.x||p.y!=base.y));
+    EnergyHistory history;
+    history.append(bOrb);
+    check(history.nonzero>0&&history.at(0,EnergyHistory::columns-1)==unsigned(std::lround(bOrb[5]*15)));
+    check(history.at(1,EnergyHistory::columns-1)==unsigned(std::lround(bOrb[11]*15)));
+    history.gap(1);check(history.at(0,EnergyHistory::columns-1)==0&&history.nonzero>0);
+    for(unsigned i=0;i<EnergyHistory::columns;++i)history.push(0,0);
+    check(history.nonzero==0&&history.head==0);
+    auto empty=history;history.append(idle);check(history==empty);
     Config defaults;check(std::wstring_view(presetName(defaults))==L"Natural Vocal");
-    EditorState a,b;check(same(a,b));b.config.set(ParameterId::Amount,90);check(!same(a,b));
+    EditorState a,b;check(same(a,b));b.serial=123;check(same(a,b));b.energyHistory.append(bOrb);check(!same(a,b));b.energyHistory={};check(same(a,b));b.config.set(ParameterId::Amount,90);check(!same(a,b));
     std::cout<<"VM normalization, telemetry, geometry and scale masks PASS\n";
 }
