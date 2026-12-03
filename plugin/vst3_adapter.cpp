@@ -12,6 +12,7 @@
 #include "base/source/fstreamer.h"
 #include <array>
 #include "../core/reference_tone.hpp"
+#include "../core/music_reference.hpp"
 #include <atomic>
 #include <cmath>
 
@@ -75,27 +76,36 @@ public:
     tresult PLUGIN_API initialize(FUnknown* context)override{
         const auto r=AudioEffect::initialize(context);if(r!=kResultOk)return r;
         addAudioInput(STR16("Vocal In"),SpeakerArr::kStereo);
+        addAudioInput(STR16("Music Reference"),SpeakerArr::kStereo,kAux,0);
         addAudioOutput(STR16("Vocal Out"),SpeakerArr::kStereo);
         addEventInput(STR16("MIDI Targets"),16);
         return kResultOk;
     }
     tresult PLUGIN_API setBusArrangements(SpeakerArrangement* in,int32 ni,SpeakerArrangement* out,int32 no)override{
-        if(!in||!out||ni!=1||no!=1||in[0]!=out[0]||(in[0]!=SpeakerArr::kMono&&in[0]!=SpeakerArr::kStereo))return kResultFalse;
+        if(!in||!out||(ni!=1&&ni!=2)||no!=1||in[0]!=out[0]||(in[0]!=SpeakerArr::kMono&&in[0]!=SpeakerArr::kStereo))return kResultFalse;
+        if(ni==2&&in[1]!=SpeakerArr::kEmpty&&in[1]!=SpeakerArr::kMono&&in[1]!=SpeakerArr::kStereo)return kResultFalse;
         const auto result=AudioEffect::setBusArrangements(in,ni,out,no);
-        if(result==kResultTrue)channels_=in[0]==SpeakerArr::kStereo?2:1;
+        if(result==kResultTrue){channels_=in[0]==SpeakerArr::kStereo?2:1;if(ni==2)auxChannels_=in[1]==SpeakerArr::kStereo?2:in[1]==SpeakerArr::kMono?1:0;}
+        return result;
+    }
+    tresult PLUGIN_API activateBus(MediaType type,BusDirection dir,int32 index,TBool active)override{
+        const auto result=AudioEffect::activateBus(type,dir,index,active);
+        if(result==kResultOk&&type==kAudio&&dir==kInput&&index==1){
+            auxActive_.store(active!=0,std::memory_order_release);auxRevision_.fetch_add(1,std::memory_order_release);
+        }
         return result;
     }
     tresult PLUGIN_API canProcessSampleSize(int32 size)override{return size==kSample32?kResultTrue:kResultFalse;}
     tresult PLUGIN_API setupProcessing(ProcessSetup& setup)override{
         if(setup.symbolicSampleSize!=kSample32||!engine_.prepare(setup.sampleRate))return kResultFalse;
-        tone_.prepare(setup.sampleRate);return AudioEffect::setupProcessing(setup);
+        tone_.prepare(setup.sampleRate);if(!music_.prepare(setup.sampleRate))return kResultFalse;return AudioEffect::setupProcessing(setup);
     }
     tresult PLUGIN_API setActive(TBool active)override{
-        if(active){tone_.cancel();audition_.store(0,std::memory_order_release);engine_.reset();telemetrySamples_=0;orb_.reset(processSetup.sampleRate);orbPacket_.store(0,std::memory_order_release);live_.store(0,std::memory_order_release);}
+        if(active){resetMusic();tone_.cancel();audition_.store(0,std::memory_order_release);engine_.reset();telemetrySamples_=0;orb_.reset(processSetup.sampleRate);orbPacket_.store(0,std::memory_order_release);live_.store(0,std::memory_order_release);}
         return AudioEffect::setActive(active);
     }
     tresult PLUGIN_API setProcessing(TBool active)override{
-        if(active){tone_.cancel();audition_.store(0,std::memory_order_release);engine_.reset();telemetrySamples_=0;orb_.reset(processSetup.sampleRate);orbPacket_.store(0,std::memory_order_release);live_.store(0,std::memory_order_release);}
+        if(active){resetMusic();tone_.cancel();audition_.store(0,std::memory_order_release);engine_.reset();telemetrySamples_=0;orb_.reset(processSetup.sampleRate);orbPacket_.store(0,std::memory_order_release);live_.store(0,std::memory_order_release);}
         // We implement this lifecycle transition; the SDK default is kNotImplemented.
         return kResultOk;
     }
@@ -166,16 +176,35 @@ public:
         const unsigned audition=audition_.exchange(0,std::memory_order_acq_rel);
         if(data.processMode==kOffline)tone_.cancel();
         else if(audition)tone_.start(audition-1,engine_.config().get(ParameterId::Reference));
-        if(data.numSamples>0&&data.numInputs==1&&data.numOutputs==1&&data.inputs&&data.outputs&&
+        if(data.numSamples>0&&(data.numInputs==1||data.numInputs==2)&&data.numOutputs==1&&data.inputs&&data.outputs&&
            data.inputs[0].numChannels==channels_&&data.outputs[0].numChannels==channels_&&
            data.inputs[0].channelBuffers32&&data.outputs[0].channelBuffers32){
             auto& ib=data.inputs[0];auto& ob=data.outputs[0];
             if(!ob.channelBuffers32[0]||(channels_==2&&!ob.channelBuffers32[1]))return kResultFalse;
             const float* l=ib.channelBuffers32[0];const float* r=channels_==2?ib.channelBuffers32[1]:nullptr;
             const bool sl=!l||(ib.silenceFlags&1),sr=!r||(ib.silenceFlags&2);
+            const auto revision=auxRevision_.load(std::memory_order_acquire);
+            if(revision!=seenAuxRevision_){seenAuxRevision_=revision;resetMusic();}
+            const bool routed=auxActive_.load(std::memory_order_acquire)&&auxChannels_>0&&data.numInputs==2
+                &&data.inputs[1].numChannels==auxChannels_&&data.inputs[1].channelBuffers32
+                &&data.inputs[1].channelBuffers32[0]&&(auxChannels_==1||data.inputs[1].channelBuffers32[1]);
+            const float* ml=routed&&!(data.inputs[1].silenceFlags&1)?data.inputs[1].channelBuffers32[0]:nullptr;
+            const float* mr=routed&&auxChannels_==2&&!(data.inputs[1].silenceFlags&2)?data.inputs[1].channelBuffers32[1]:nullptr;
+            if(!routed&&musicRunning_)resetMusic();musicRouted_=routed;
             bool zl=true,zr=true;
             for(int32 i=0;i<data.numSamples;++i){
                 if(count||eventValid)apply(i);
+                if(routed){
+                    const auto source=static_cast<SourceMode>(static_cast<int>(engine_.config().get(ParameterId::Source)));
+                    const bool requested=source==SourceMode::Listen||source==SourceMode::FollowMusic;
+                    const bool supported=std::abs(engine_.config().get(ParameterId::Reference)-440.)<=5.;
+                    const bool enabled=requested&&supported;
+                    if(enabled!=musicRunning_){resetMusic();musicRunning_=enabled;}
+                    musicRouted_=true;musicSupported_=supported;
+                    if(enabled&&music_.push(ml?ml[i]:0.f,mr?mr[i]:0.f,auxChannels_==2,engine_.latest().sample+1)){
+                        engine_.setMusic(music_.latest(),music_.epoch());
+                    }
+                }
                 const float x=sl?0.f:l[i],y=sr?0.f:r[i];
                 if(engine_.config().get(ParameterId::Bypass)!=0)tone_.cancel();const float tone=tone_.push();
                 if(channels_==2){
@@ -201,6 +230,7 @@ public:
             ui::Telemetry t{note,int(std::lround(o.commandCents)),++telemetrySequence_};
             const auto rendered=int(std::lround(1200*std::log2(std::max(.01,o.renderRatio))));
             orbPacket_.store(orb_.packet(telemetrySequence_),std::memory_order_release);
+            musicPacket_.store(ui::packMusic({music_.latest().mask,telemetrySequence_,musicRouted_,o.source==EffectiveSource::Music,musicSupported_}),std::memory_order_release);
             live_.store(ui::packLive({t,rendered,int(std::lround(100*o.wetMix)),telemetrySequence_,o.voiced?int(std::lround(o.effectiveSpeedMs)):-1}),std::memory_order_release);
             if(data.outputParameterChanges){
                 int32 index=0,point=0;auto* queue=data.outputParameterChanges->addParameterData(ui::telemetryId,index);
@@ -221,13 +251,17 @@ public:
             response->setMessageID("AntiVals.Live");
             if(response->getAttributes()->setInt("frame",static_cast<int64>(live_.load(std::memory_order_acquire)))!=kResultOk)return kResultFalse;
             if(response->getAttributes()->setInt("orb",std::bit_cast<int64>(orbPacket_.load(std::memory_order_acquire)))!=kResultOk)return kResultFalse;
+            if(response->getAttributes()->setInt("music",static_cast<int64>(musicPacket_.load(std::memory_order_acquire)))!=kResultOk)return kResultFalse;
             return sendMessage(response);
         }
         return AudioEffect::notify(msg);
     }
 private:
-    int32 channels_{2};
-    std::atomic<std::uint64_t> live_{0},orbPacket_{0};
+    void resetMusic()noexcept{music_.reset();engine_.setMusic({},0);musicRunning_=musicRouted_=false;musicPacket_.store(0,std::memory_order_release);}
+    int32 channels_{2},auxChannels_{2};
+    std::atomic<bool> auxActive_{false};std::atomic<unsigned> auxRevision_{0};unsigned seenAuxRevision_{};
+    MusicReference music_{};bool musicRunning_{},musicRouted_{},musicSupported_{true};
+    std::atomic<std::uint64_t> live_{0},orbPacket_{0},musicPacket_{0};
     ui::OrbCapture orb_{};
     ReferenceTone tone_{};std::atomic<unsigned> audition_{0};
     unsigned telemetrySamples_{},telemetrySequence_{};
@@ -244,8 +278,8 @@ public:
             const auto id=static_cast<ParamID>(p.id);
             if(p.id==ParameterId::Source){
                 auto* list=new StringListParameter(STR16("Pitch Target Source"),id);
-                list->appendString(STR16("Manual"));list->appendString(STR16("Listen (manual fallback)"));
-                list->appendString(STR16("Music (manual fallback)"));list->appendString(STR16("MIDI Targets"));
+                list->appendString(STR16("Manual"));list->appendString(STR16("Listen"));
+                list->appendString(STR16("Follow Music"));list->appendString(STR16("MIDI Targets"));
                 parameters.addParameter(list);continue;
             }
             if(p.id==ParameterId::Stabilizer){
@@ -270,6 +304,7 @@ public:
         if(msg&&msg->getMessageID()&&std::strcmp(msg->getMessageID(),"AntiVals.Live")==0){
             int64 frame=0;if(msg->getAttributes()->getInt("frame",frame)!=kResultOk||frame<0)return kResultFalse;
             int64 orb=0;if(msg->getAttributes()->getInt("orb",orb)==kResultOk)orbPacket_.store(std::bit_cast<std::uint64_t>(orb),std::memory_order_release);
+            int64 music=0;if(msg->getAttributes()->getInt("music",music)==kResultOk&&music>=0)musicPacket_.store(static_cast<std::uint64_t>(music),std::memory_order_release);
             live_.store(static_cast<std::uint64_t>(frame),std::memory_order_release);
             if(frame)setParamNormalized(ui::telemetryId,ui::packTelemetry(ui::unpackLive(static_cast<std::uint64_t>(frame)).pitch));
             return kResultOk;
@@ -283,13 +318,13 @@ public:
         return sendMessage(msg)==kResultOk;
     }
     ui::Workflow& workflow()noexcept{return workflow_;}
-    NativeTelemetry poll(){if(getPeer())sendMessageID("AntiVals.Poll");return {live_.load(std::memory_order_acquire),orbPacket_.load(std::memory_order_acquire)};}
+    NativeTelemetry poll(){if(getPeer())sendMessageID("AntiVals.Poll");return {live_.load(std::memory_order_acquire),orbPacket_.load(std::memory_order_acquire),musicPacket_.load(std::memory_order_acquire)};}
     IPlugView* PLUGIN_API createView(FIDString name)override{
         return name&&std::strcmp(name,ViewType::kEditor)==0?createNativeEditor(this):nullptr;
     }
 private:
     ui::Workflow workflow_{};
-    std::atomic<std::uint64_t> live_{0},orbPacket_{0};
+    std::atomic<std::uint64_t> live_{0},orbPacket_{0},musicPacket_{0};
 };
 bool nativeAudition(EditController* c,unsigned note){return static_cast<Controller*>(c)->audition(note);}
 ui::Workflow& nativeWorkflow(EditController* c){return static_cast<Controller*>(c)->workflow();}

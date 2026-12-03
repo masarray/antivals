@@ -3,7 +3,7 @@
 #include <cstdint>
 #include "../model/workflow.hpp"
 namespace antivals::host {
-struct NativeTelemetry {std::uint64_t live{},orb{};};
+struct NativeTelemetry {std::uint64_t live{},orb{},music{};};
 bool nativeAudition(Steinberg::Vst::EditController* controller,unsigned note);
 ui::Workflow& nativeWorkflow(Steinberg::Vst::EditController* controller);
 NativeTelemetry requestNativeTelemetry(Steinberg::Vst::EditController* controller);

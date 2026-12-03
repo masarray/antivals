@@ -61,6 +61,7 @@ int main(){
         const auto p=packLive({{64,-24,63},-21,90,65535,ms});
         check((p>>63)==0&&unpackLive(p).effectiveSpeedMs==ms);
     }
+    const MusicFrame music{0xab5,65535,true,true,true};check(unpackMusic(packMusic(music))==music);
     ReferenceTone tone;tone.prepare(48000);check(tone.start(69,440));
     check(tone.push()==0);float peak=0;int crossings=0;float prev=0;
     for(int i=1;i<9600;++i){const float x=tone.push();peak=std::max(peak,std::abs(x));if(prev<=0&&x>0)++crossings;prev=x;}

@@ -9,6 +9,7 @@
 #include "pluginterfaces/gui/iplugview.h"
 #include "base/source/fobject.h"
 #include "../model/editor_vm.hpp"
+#include "../tests/music_fixture.hpp"
 #include <array>
 #include <bit>
 #include <cstring>
@@ -23,12 +24,13 @@ namespace {
 void check(bool ok,const char* msg){if(!ok){std::cerr<<"FAIL: "<<msg<<'\n';std::exit(1);}}
 class OrbRelay final:public FObject,public IConnectionPoint {
 public:
- IConnectionPoint* peer{};std::uint64_t orb{};unsigned frames{};
+ IConnectionPoint* peer{};std::uint64_t orb{},music{};unsigned frames{};
  tresult PLUGIN_API connect(IConnectionPoint* p)override{peer=p;return kResultOk;}
  tresult PLUGIN_API disconnect(IConnectionPoint*)override{peer=nullptr;return kResultOk;}
  tresult PLUGIN_API notify(IMessage* msg)override{
   if(msg&&msg->getMessageID()&&std::strcmp(msg->getMessageID(),"AntiVals.Live")==0){
    int64 v{};if(msg->getAttributes()->getInt("orb",v)==kResultOk){orb=std::bit_cast<std::uint64_t>(v);++frames;}
+   if(msg->getAttributes()->getInt("music",v)==kResultOk)music=static_cast<std::uint64_t>(v);
   }
   return peer?peer->notify(msg):kResultFalse;
  }
@@ -184,6 +186,46 @@ int main(int argc,char** argv){
  const auto gdi=int(GetGuiResources(GetCurrentProcess(),GR_GDIOBJECTS))-int(gdi0);
  const auto user=int(GetGuiResources(GetCurrentProcess(),GR_USEROBJECTS))-int(user0);
  check(gdi<=4&&user<=4,"GUI handle growth after warmup");
+ // Exercise the actual optional reference input on the loaded binary.
+ check(audio->setProcessing(false)==kResultOk&&component->setActive(false)==kResultOk,"stop for aux configuration");
+ check(component->getBusCount(kAudio,kInput)==2,"reference bus advertised");
+ SpeakerArrangement withAux[]{SpeakerArr::kStereo,SpeakerArr::kStereo};
+ check(audio->setBusArrangements(withAux,2,&out,1)==kResultTrue,"aux layout");
+ check(audio->setupProcessing(setup)==kResultOk&&component->activateBus(kAudio,kInput,1,true)==kResultOk,"aux setup");
+ check(component->setActive(true)==kResultOk&&audio->setProcessing(true)==kResultOk,"aux activate");
+ std::array<float,256> musicL{},musicR{};float* auxPtrs[]{musicL.data(),musicR.data()};
+ AudioBusBuffers buses[2]{ib,{}};buses[1].numChannels=2;buses[1].channelBuffers32=auxPtrs;
+ data.inputs=buses;data.numInputs=2;data.outputParameterChanges=nullptr;
+ ParameterChanges guideSettings(1);int32 q=0,k=0;
+ auto* source=guideSettings.addParameterData(static_cast<ParamID>(ParameterId::Source),q);
+ check(source&&source->addPoint(0,ui::normalize(ParameterId::Source,2),k)==kResultOk,"follow setting");
+ controller->setParamNormalized(static_cast<ParamID>(ParameterId::Source),ui::normalize(ParameterId::Source,2));
+ data.inputParameterChanges=&guideSettings;
+ input.fill(0);rightIn.fill(0);int sample=0;
+ for(int block=0;block<1125;++block){
+   for(int i=0;i<256;++i){musicL[i]=test::backingSample(48000,0,sample++);musicR[i]=-musicL[i];}
+   check(audio->process(data)==kResultOk,"aux-only processing");data.inputParameterChanges=nullptr;
+   for(int i=0;i<256;++i)check(output[i]==0&&rightOut[i]==0,"music is analysis-only; no leakage");
+ }
+ auto musicView=owned(controller->createView(ViewType::kEditor));check(musicView&&musicView->attached(parent,kPlatformTypeHWND)==kResultTrue,"reference view");
+ HWND musicChild=GetWindow(parent,GW_CHILD);check(musicChild!=nullptr,"reference child");
+ SendMessageW(musicChild,WM_TIMER,1,0);
+ auto m=ui::unpackMusic(relay->music);check(m.routed&&m.mask==0xab5,"actual routed anti-phase C-major mask");
+ int crossings=0,observed=0;float previous=0;
+ for(int block=0;block<376;++block){
+   for(int i=0;i<256;++i){musicL[i]=test::backingSample(48000,0,sample);musicR[i]=-musicL[i];input[i]=float(.5*std::sin(2*std::numbers::pi*321*sample++/48000.));rightIn[i]=-input[i];}
+   check(audio->process(data)==kResultOk,"guided vocal processing");
+   for(float v:output){if(block>=188){if(previous<=0&&v>0)++crossings;++observed;}previous=v;}
+ }
+ Sleep(55);SendMessageW(musicChild,WM_TIMER,1,0);
+ m=ui::unpackMusic(relay->music);const double guidedHz=48000.*crossings/observed;
+ check(m.following&&m.mask==0xab5&&guidedHz>326&&guidedHz<334,"reference governs actual vocal correction");
+ data.numInputs=1;
+ for(int i=0;i<20;++i)check(audio->process(data)==kResultOk,"reference removed fallback");
+ Sleep(55);SendMessageW(musicChild,WM_TIMER,1,0);
+ m=ui::unpackMusic(relay->music);check(!m.routed&&!m.mask&&!m.following,"missing reference immediately falls back");
+ check(musicView->removed()==kResultTrue,"reference view remove");musicView=nullptr;
+ std::cout<<"music reference aux C-major mask=0xab5, guided output Hz="<<guidedHz<<", no leakage, route-loss fallback PASS\n";
  DestroyWindow(parent);controller->setComponentHandler(nullptr);
  controllerPeer->disconnect(processorPeer);processorPeer->disconnect(relay.get());relay->disconnect(controllerPeer);
  audio->setProcessing(false);component->setActive(false);controller->terminate();component->terminate();

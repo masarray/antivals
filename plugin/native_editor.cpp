@@ -87,7 +87,8 @@ private:
                 next.energyHistory.append(orbTarget_);lastOrbSerial_=frame.serial;haveOrbSerial_=true;
             }
         }}
-        if(!next.fresh){next.historyCount=0;next.wet=0;next.effectiveSpeedMs=-1;orbTarget_={};haveOrbSerial_=false;next.energyHistory={};}
+        if(poll&&live){const auto m=unpackMusic(packet.music);if(m.serial==unpackLive(live).serial)next.music=m;}
+        if(!next.fresh){next.music={};next.historyCount=0;next.wet=0;next.effectiveSpeedMs=-1;orbTarget_={};haveOrbSerial_=false;next.energyHistory={};}
         if(!force){const float dt=lastTick_?float(now-lastTick_)*.001f:.016f;lastTick_=now;smoothOrb(next.orb,orbTarget_,dt);
             const float k=1-std::exp(-std::clamp(dt,0.f,.1f)/.055f);
             const auto ease=[k](float value,float target){return std::abs(value-target)<.01f?target:value+k*(target-value);};
@@ -236,10 +237,10 @@ private:
         if(popupKind_==type){dismiss();return;}
         popup_.clear();popupKind_=type;popupHover_=-1;
         const wchar_t* notes[]={L"C",L"C#",L"D",L"D#",L"E",L"F",L"F#",L"G",L"G#",L"A",L"A#",L"B"};
-        if(type==0){const wchar_t* names[]={L"Manual",L"Listen (manual fallback)",L"Follow Music (manual fallback)",L"MIDI Targets"};for(int i=0;i<4;++i)popup_.push_back({names[i],i});}
+        if(type==0){const wchar_t* names[]={L"Manual",L"Listen",L"Follow Music",L"MIDI Targets"};for(int i=0;i<4;++i)popup_.push_back({names[i],i});}
         if(type==1){popup_.push_back({L"Chromatic",4095});for(int m=0;m<2;++m)for(int i=0;i<12;++i)popup_.push_back({std::wstring(notes[i])+(m?L" Minor":L" Major"),scaleMask(i,m!=0)});}
         if(type==2){for(int i:{400,415,430,432,440,442,444,460,480})popup_.push_back({std::to_wstring(i)+L" Hz",i});}
-        if(type==3)popup_.push_back({L"Exact MIDI note",1});
+        if(type==3){popup_.push_back({L"Exact MIDI note",1});if(state_.fresh&&state_.music.mask)popup_.push_back({L"Apply detected scale",2});}
         if(type==4)for(int i=0;i<int(vocalPresets.size());++i)popup_.push_back({vocalPresets[i].name,i});
         popupRows_=type==1?13:int(popup_.size());
         const int w=type==1?304:std::max(200,anchor.w);
@@ -258,7 +259,7 @@ private:
         case 0:return value==int(state_.config.get(ParameterId::Source));
         case 1:return value==int(state_.config.get(ParameterId::ManualMask));
         case 2:return value==int(std::lround(state_.config.get(ParameterId::Reference)));
-        case 3:return state_.config.get(ParameterId::ExactMidi)!=0;
+        case 3:return value==1&&state_.config.get(ParameterId::ExactMidi)!=0;
         case 4:return std::wstring(presetName(state_.config))==popup_[i].title;
         default:return false;}
     }
@@ -268,7 +269,8 @@ private:
         if(kind==0)edit(ParameterId::Source,normalize(ParameterId::Source,value),true);
         if(kind==1)edit(ParameterId::ManualMask,normalize(ParameterId::ManualMask,value),true);
         if(kind==2)edit(ParameterId::Reference,normalize(ParameterId::Reference,value),true);
-        if(kind==3)edit(ParameterId::ExactMidi,state_.config.get(ParameterId::ExactMidi)?0.:1.,true);
+        if(kind==3&&value==1)edit(ParameterId::ExactMidi,state_.config.get(ParameterId::ExactMidi)?0.:1.,true);
+        if(kind==3&&value==2&&state_.fresh&&state_.music.mask)edit(ParameterId::ManualMask,normalize(ParameterId::ManualMask,state_.music.mask),true);
         if(kind==4){const auto& p=vocalPresets[value];auto c=currentConfig();c.set(ParameterId::Speed,p.speed);c.set(ParameterId::HardLead,0);c.set(ParameterId::Amount,p.amount);c.set(ParameterId::Sustain,p.sustain);c.set(ParameterId::Stabilizer,p.stabilizer);transaction(c);}
     }
     void paintPopup(Gdiplus::Graphics& g){

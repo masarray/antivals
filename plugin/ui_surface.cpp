@@ -147,6 +147,18 @@ void Surface::paint(Graphics& g,const EditorState& s)const{
         label(g,s.fresh?L"No voiced input":L"Waiting for host pitch data",272,316,500,31,18,Color(255,213,188,255));
         label(g,isBypassed?L"BYPASSED":s.fresh?L"LISTENING":L"NO TELEMETRY",272,346,500,18,10,muted);
     }
+    if(src==1||src==2){
+        std::wstring status;
+        if(!s.fresh||!s.music.routed)status=L"Music reference not routed";
+        else if(!s.music.supported)status=L"Music reference: A4 near 440 Hz required";
+        else if(!s.music.mask)status=L"Analyzing music / manual fallback";
+        else {
+            const int root=majorRootForMask(int(s.music.mask));
+            status=s.music.following?L"Following ":L"Detected ";
+            if(root>=0)status+=std::wstring(notes[root])+L" maj / "+notes[(root+9)%12]+L" min";
+        }
+        label(g,status.c_str(),272,448,500,20,11,s.music.mask?accent:muted);
+    }
     paintHistory(g,s.energyHistory);
     const wchar_t* st[]={L"Off",L"Short",L"Mid",L"Long"};
     const int selected=int(c.get(ParameterId::Stabilizer));
