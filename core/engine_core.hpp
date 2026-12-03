@@ -1,5 +1,6 @@
 #pragma once
 #include "streaming_pitch.hpp"
+#include "../model/audition_profile.hpp"
 #include "note_intent.hpp"
 #include "realtime_renderer.hpp"
 #include <utility>
@@ -11,7 +12,6 @@ struct RuntimeObservation {
     bool voiced{};std::uint64_t rendererFaults{};double effectiveSpeedMs{};
 };
 // Single-owner integrated lab. Host/UI must enqueue changes outside this type.
-inline constexpr double liveAuditionDelayMs=8.0;
 class EngineCore {
 public:
     bool prepare(double rate,double delayMs=liveAuditionDelayMs,bool causalHistory=true)noexcept{

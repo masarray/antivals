@@ -1,5 +1,6 @@
 #include "ui_surface.hpp"
 #include "ui_ticks.hpp"
+#include "../model/audition_profile.hpp"
 #include <cwchar>
 #include <numbers>
 namespace antivals::ui {
@@ -104,6 +105,8 @@ void Surface::paintStatic(Graphics& g,const EditorState& s)const{
     const auto keys=root<0?std::wstring(L"Select"):std::wstring(notes[root])+L" / "+notes[(root+9)%12];
     label(g,keys.c_str(),254,88,74,28,13,whiteInk,false);
     label(g,mask==4095?L"Chromatic":root>=0?L"Maj / Min":L"Custom",375,88,115,28,13,whiteInk,false);
+    const auto profile=std::wstring(L"Live audition \u00b7 ")+std::to_wstring(liveAuditionDelayMs)+L" ms";
+    label(g,profile.c_str(),537,88,164,28,13,whiteInk,false);
     auto tuning=std::to_wstring(int(std::lround(c.get(ParameterId::Reference))))+L" Hz";
     label(g,tuning.c_str(),737,88,101,28,13,whiteInk,false);
     label(g,c.get(ParameterId::ExactMidi)?L"Advanced \u00b7 Exact":L"Advanced",890,88,140,28,13,whiteInk,false);

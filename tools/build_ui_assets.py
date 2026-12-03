@@ -24,7 +24,7 @@ node(header,"path",d="M579 28 L584 33 L589 28",fill="none",stroke="#bfb5ce",stro
 setup=find(root,"musical-setup")
 remove(setup,lambda c:c.tag==tag("text") and c.get("y")=="106")
 remove(setup,lambda c:c.get("id") in ("setup-chevron-0","setup-chevron-3"))
-text(setup,33,106,"Auto · 70–1000 Hz",13,"#aaa3b7");text(setup,537,106,"Lab · 32 ms",13,"#dcd5ec")
+text(setup,33,106,"Auto · 70–1000 Hz",13,"#aaa3b7")
 # Compile the approved vector paths, preserving the actual stroke styles.
 ribbon=[]
 wave_group=next(c for c in find(source,"pitch-spectrum") if c.tag==tag("g"))
