@@ -16,6 +16,7 @@ static double amplitude(const std::vector<float>& x,int rate,int start,int count
     return 4*std::hypot(a,b)/count;
 }
 int main(){
+    static_assert(sizeof(EngineCore)<=226416+16*1024,"Live8 core state budget");
     // Synthetic source-filter vowel: fixed spectral peaks, variable F0.
     // Harmonic sampling limits formant resolution to one output harmonic.
     double maxFormantError=0,maxLocalDip=0,maxEnvelopeRelativeError=0;std::uint64_t refinements=0,marks=0,envelopeGrains=0,reuses=0;
@@ -149,6 +150,27 @@ int main(){
               a.faults()==0&&b.faults()==0,"independent spectral stereo swap");
         std::cout<<"dual_stereo_rate="<<rate<<" dual_models="<<a.dualModels()<<" swap_delta="<<delta<<" stereo_difference_energy="<<difference<<'\n';
     }
+    // Hard-panned vocals must retain the same spectral model and remain
+    // silent on the opposite lane irrespective of left/right ordering.
+    for(int rate:{44100,48000,96000}){
+        RealtimeRenderer a,b;
+        check(a.prepare(rate,8,true)&&b.prepare(rate,8,true),"panned prepare");
+        double delta=0,silent=0;
+        for(int i=0;i<rate;++i){
+            const double p=2*std::numbers::pi*180*i/rate;double v=0;
+            for(int k=1;k<=32;++k){
+                const double f=k*180.,w=.5*std::exp(-.5*std::pow((f-700)/140,2))+.35*std::exp(-.5*std::pow((f-1900)/210,2));
+                v+=w*std::sin(k*p);
+            }
+            const float x=float(.16*v);
+            const auto y=a.pushStereo(x,0,x,180,1.12,true),z=b.pushStereo(0,x,x,180,1.12,true);
+            delta=std::max(delta,std::abs(double(y.first)-z.second));
+            silent=std::max({silent,std::abs(double(y.second)),std::abs(double(z.first))});
+        }
+        check(a.envelopeGrains()>0&&a.envelopeGrains()==b.envelopeGrains()&&delta<1e-6&&silent==0&&
+              a.faults()==0&&b.faults()==0,"hard-pan symmetry");
+        std::cout<<"hard_pan_rate="<<rate<<" grains="<<a.envelopeGrains()<<" swap_delta="<<delta<<" silent_peak="<<silent<<'\n';
+    }
     // Layout reconfiguration must not replay a previous right history.
     {
         RealtimeRenderer r;check(r.prepare(48000,8,true),"layout prepare");
@@ -191,8 +213,18 @@ int main(){
             for(int j=i;j<i+rate/50;++j){a+=double(x[j-r.latency()])*x[j-r.latency()];b+=double(y[j])*y[j];}
             maxDip=std::max(maxDip,10*std::log10(a/std::max(b,1e-30)));
         }
-        check(fractional==0&&maxDip<3&&r.faults()==0,"no sustained partial wet cancellation");
-        std::cout<<"near_unity_rate="<<rate<<" sustained_fractional_samples="<<fractional<<" max_dip_db="<<maxDip<<'\n';
+        // Measure the emitted F0, rather than relying only on mix/ratio
+        // telemetry, within the held ~4.5c hysteresis region.
+        double first=-1,last=-1;unsigned crossings=0;
+        for(int j=int(rate*.48);j<int(rate*.66);++j)if(y[j-1]<=0&&y[j]>0){
+            const double p=j-1-double(y[j-1])/(double(y[j])-y[j-1]);
+            if(first<0)first=p;last=p;++crossings;
+        }
+        check(crossings>20&&last>first,"near-unity pitch evidence");
+        const double hz=(crossings-1)*double(rate)/(last-first);
+        const double cents=1200*std::log2(hz/(220*1.0026));
+        check(fractional==0&&maxDip<3&&std::abs(cents)<=3&&r.faults()==0,"near-unity pitch and no sustained partial wet cancellation");
+        std::cout<<"near_unity_rate="<<rate<<" sustained_fractional_samples="<<fractional<<" max_dip_db="<<maxDip<<" measured_hz="<<hz<<" pitch_error_cents="<<cents<<'\n';
     }
     // A one-sample analysis interruption forces a generation boundary
     // before the ordinary wet ramp can reach zero. Exercise the actual

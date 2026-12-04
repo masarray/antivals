@@ -306,14 +306,22 @@ private:
                     ++envelopeReuses_;
                 }else{
                     g.envelopeValid=envelope_.build(measured,g.period,g.ratio,[&](double p,double& v){return read(p,now,v);},g.table);
-                    if constexpr(Stereo)if(g.envelopeValid){
+                    if constexpr(Stereo){
                         double scale=0;
-                        if(proportionalCycles(measured,g.period,now,scale)){
-                            for(unsigned i=0;i<HarmonicEnvelope::size;++i)g.tableR[i]=static_cast<float>(scale*g.table[i]);
-                            ++sharedModels_;
-                        }else{
+                        if(g.envelopeValid){
+                            if(proportionalCycles(measured,g.period,now,scale)){
+                                for(unsigned i=0;i<HarmonicEnvelope::size;++i)g.tableR[i]=static_cast<float>(scale*g.table[i]);
+                                ++sharedModels_;
+                            }else{
+                                g.envelopeValid=envelope_.build(measured,g.period,g.ratio,[&](double p,double& v){return readRight(p,now,v);},g.tableR);
+                                if(g.envelopeValid)++dualModels_;
+                            }
+                        }else if(proportionalCycles(measured,g.period,now,scale,true)&&scale==0){
+                            // A genuinely silent left channel must not veto
+                            // the right's otherwise eligible periodic model.
+                            // The mirrored hard-panned case is symmetric.
                             g.envelopeValid=envelope_.build(measured,g.period,g.ratio,[&](double p,double& v){return readRight(p,now,v);},g.tableR);
-                            if(g.envelopeValid)++dualModels_;
+                            if(g.envelopeValid){g.table.fill(0);++sharedModels_;}
                         }
                     }
                     if(g.envelopeValid){g.modelSource=measured;g.modelPeriod=g.period;g.modelRatio=g.ratio;}
@@ -456,13 +464,15 @@ private:
     // A shared table is allowed only after checking actual full-rate PCM
     // across both completed cycles. Nonproportional stereo gets its own
     // table under the SAME admission and synthesis schedule.
-    bool proportionalCycles(double source,double period,std::uint64_t now,double& scale)const noexcept {
+    bool proportionalCycles(double source,double period,std::uint64_t now,double& scale,bool swap=false)const noexcept {
         const double start=std::floor(source-2*period),end=std::ceil(source);
         if(start<double(modeStart_)||start<0||end>double(now)||double(now)-start>=capacity-1)return false;
         const auto first=static_cast<std::uint64_t>(start),last=static_cast<std::uint64_t>(end);
+        const auto& primary=swap?rightSamples_:samples_;
+        const auto& secondary=swap?samples_:rightSamples_;
         double peak=0,otherPeak=0,pivot=0,pivotR=0;
         for(auto i=first;i<=last;++i){
-            const double a=samples_[i&mask],b=rightSamples_[i&mask];
+            const double a=primary[i&mask],b=secondary[i&mask];
             if(std::abs(a)>peak){peak=std::abs(a);pivot=a;pivotR=b;}
             otherPeak=std::max(otherPeak,std::abs(b));
         }
@@ -471,7 +481,7 @@ private:
         if(std::abs(scale)>1e6)return false;
         const double tolerance=otherPeak*2e-7;
         for(auto i=first;i<=last;++i)
-            if(std::abs(double(rightSamples_[i&mask])-scale*double(samples_[i&mask]))>tolerance)return false;
+            if(std::abs(double(secondary[i&mask])-scale*double(primary[i&mask]))>tolerance)return false;
         return true;
     }
     template<bool Stereo>

@@ -69,6 +69,10 @@ jobs:
             build/Release/sha256.txt
           retention-days: 14
           if-no-files-found: error
+      - name: Enforce standard and active dense CPU admission
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: python tools/qualify_acoustic.py cpu build/Release/paired-engine-perf.json build/Release/paired-dense-perf.json
       - name: Vocadito real vocal benchmark
         if: runner.os == 'Linux'
         shell: bash
@@ -97,6 +101,10 @@ jobs:
             paired-acoustic-report.json
           retention-days: 14
           if-no-files-found: error
+      - name: Enforce paired real-vocal signal integrity
+        if: runner.os == 'Linux'
+        shell: bash
+        run: python3 tools/qualify_acoustic.py corpus render-report.json paired-acoustic-report.json
   sanitizers:
     runs-on: ubuntu-latest
     timeout-minutes: 10
