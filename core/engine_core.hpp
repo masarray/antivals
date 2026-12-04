@@ -1,5 +1,6 @@
 #pragma once
 #include "streaming_pitch.hpp"
+#include "temporal_pitch.hpp"
 #include "../model/audition_profile.hpp"
 #include "note_intent.hpp"
 #include "realtime_renderer.hpp"
@@ -9,7 +10,7 @@ struct RuntimeObservation {
     std::uint64_t sample{};
     double inputHz{},commandCents{},renderRatio{1},wetMix{};
     int targetNote{-1};EffectiveSource source{EffectiveSource::Dry};
-    bool voiced{};std::uint64_t rendererFaults{};double effectiveSpeedMs{};
+    bool voiced{};std::uint64_t rendererFaults{};double effectiveSpeedMs{};PitchGesture gesture{PitchGesture::Unvoiced};
 };
 // Single-owner integrated lab. Host/UI must enqueue changes outside this type.
 class EngineCore {
@@ -19,7 +20,7 @@ public:
         rate_=ready_?rate:0;reset();return ready_;
     }
     void reset()noexcept{
-        pitch_.reset();intent_.reset();renderer_.reset();right_.reset();leftEnergy_=rightEnergy_=midEnergy_=0;guideRight_=false;midi_.reset();guide_={};epoch_=0;clock_=0;estimate_={};command_={};telemetry_={};
+        pitch_.reset();tracker_.reset();intent_.reset();renderer_.reset();right_.reset();leftEnergy_=rightEnergy_=midEnergy_=0;guideRight_=false;midi_.reset();guide_={};epoch_=0;clock_=0;estimate_={};command_={};telemetry_={};
     }
     bool set(ParameterId id,double value)noexcept{return config_.set(id,value);}
     [[nodiscard]] const Config& config()const noexcept{return config_;}
@@ -44,19 +45,20 @@ private:
         if(!ready_)return {clean(input),clean(right)};
         ++clock_;
         if(pitch_.push(guide)){
-            estimate_=agreedPitch(pitch_.latest().candidates);
+            const auto& o=pitch_.latest();
+            estimate_=tracker_.update(o.candidates,o.hypotheses,o.inputFault);
             command_=intent_.update(estimate_,clock_,config_,midi_,guide_,epoch_,static_cast<std::uint64_t>(rate_),config_.get(ParameterId::Speed)==0?ExpressionMode::Hard:ExpressionMode::Natural);
         }
         const bool dry=config_.get(ParameterId::Bypass)!=0||config_.get(ParameterId::Amount)==0||(config_.get(ParameterId::ManualMask)==0&&static_cast<int>(config_.get(ParameterId::Source))==0);
         const auto y=renderer_.push(input,estimate_.hz,command_.ratio,estimate_.voiced&&command_.target.target.valid,dry);
         const float yr=stereo?right_.push(right,estimate_.hz,command_.ratio,estimate_.voiced&&command_.target.target.valid,dry):0;
-        telemetry_={clock_,estimate_.hz,command_.correctionCents,renderer_.ratio(),renderer_.mix(),command_.target.target.valid?command_.target.target.note:-1,command_.target.source,estimate_.voiced,renderer_.faults()+(stereo?right_.faults():0),command_.effectiveSpeedMs};
+        telemetry_={clock_,estimate_.hz,command_.correctionCents,renderer_.ratio(),renderer_.mix(),command_.target.target.valid?command_.target.target.note:-1,command_.target.source,estimate_.voiced,renderer_.faults()+(stereo?right_.faults():0),command_.effectiveSpeedMs,command_.gesture};
         return {y,yr};
     }
 public:
     void process(float* data,std::size_t count)noexcept{for(std::size_t i=0;i<count;++i)data[i]=push(data[i]);}
 private:
-    Config config_{};StreamingPitch pitch_{};NoteIntent intent_{};MidiTargets midi_{};RealtimeRenderer renderer_{},right_{};
+    Config config_{};StreamingPitch pitch_{};TemporalPitch tracker_{};NoteIntent intent_{};MidiTargets midi_{};RealtimeRenderer renderer_{},right_{};
     double leftEnergy_{},rightEnergy_{},midEnergy_{};bool guideRight_{};
     MusicObservation guide_{};std::uint64_t epoch_{},clock_{};double rate_{};bool ready_{};
     PitchEstimate estimate_{};CorrectionIntent command_{};RuntimeObservation telemetry_{};

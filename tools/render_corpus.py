@@ -56,7 +56,8 @@ if len(sys.argv) == 4:
     print(json.dumps(result['live_candidate']['summary']))
 pathlib.Path(output).write_text(json.dumps(result, indent=2)+'\n')
 print(json.dumps(summary))
-if summary['renderer_faults'] != 0:
-    raise ValueError('Renderer faults')
-if summary['max_abs_rms_delta_db'] > 1:
-    raise ValueError('Unexpected corpus RMS change')
+for candidate in (summary, result.get('live_candidate', {}).get('summary', summary)):
+    if candidate['renderer_faults'] != 0:
+        raise ValueError('Renderer faults')
+    if candidate['max_abs_rms_delta_db'] > 1:
+        raise ValueError('Unexpected corpus RMS change')

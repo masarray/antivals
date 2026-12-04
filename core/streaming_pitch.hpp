@@ -13,6 +13,7 @@ struct PitchObservation {
     std::uint64_t endSample{}; // one past last consumed host sample
     std::uint32_t evidenceSamples{}; // causal history length, not audio latency
     bool inputFault{};
+    PitchHypotheses hypotheses{};
 };
 
 // One audio owner, no allocation. Causal integer decimator and rolling pair sums.
@@ -90,7 +91,9 @@ public:
         if(analysisCount_%static_cast<unsigned>(hop_)!=0) return false;
         if(inputCount_<evidenceSamples()) return false;
         const bool fault=lastFault_!=0 && inputCount_-lastFault_<evidenceSamples();
-        observation_={fault?Candidates{}:estimate(),inputCount_,evidenceSamples(),fault};
+        observation_={};
+        observation_.endSample=inputCount_;observation_.evidenceSamples=evidenceSamples();observation_.inputFault=fault;
+        if(!fault)observation_.candidates=estimate(observation_.hypotheses);
         return true;
     }
     // Block partition independent; sink is caller-owned and must be RT-safe.
@@ -111,7 +114,7 @@ private:
         if(hz<low_*0.997116 || hz>high_*1.002893)return {};
         return {hz,std::clamp(minimum?1-yin_[i]:b,0.0,1.0),true};
     }
-    Candidates estimate() noexcept {
+    Candidates estimate(PitchHypotheses& hypotheses) noexcept {
         double running=0;
         // A silence floor is for pitch validity only; no audio gating.
         if(norm_[1]<1e-18)return {};
@@ -125,7 +128,16 @@ private:
             if(!yi&&yin_[i]<=.15&&yin_[i]<=yin_[i-1]&&yin_[i]<yin_[i+1]){
                 if(refine(diff_,i,true).voiced)yi=i;
             }
-            if(nsdf_[i]>=nsdf_[i-1]&&nsdf_[i]>nsdf_[i+1]&&refine(nsdf_,i,false).voiced)best=std::max(best,nsdf_[i]);
+            if(nsdf_[i]>=nsdf_[i-1]&&nsdf_[i]>nsdf_[i+1]){
+                auto p=refine(nsdf_,i,false);
+                if(p.voiced){
+                    best=std::max(best,nsdf_[i]);
+                    // Joint support from the same rolling lag evidence;
+                    // neither score is an independent probability.
+                    p.periodicity=std::min(p.periodicity,std::clamp(1-yin_[i],0.0,1.0));
+                    if(p.periodicity>=.8)hypotheses.add(p);
+                }
+            }
         }
         for(int i=first_;i<last_;++i)if(nsdf_[i]>=std::max(.8,.9*best)&&nsdf_[i]>=nsdf_[i-1]&&nsdf_[i]>nsdf_[i+1]&&refine(nsdf_,i,false).voiced){ni=i;break;}
         return {refine(diff_,yi,true),refine(nsdf_,ni,false)};

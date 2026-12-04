@@ -56,7 +56,7 @@ def report(s):
 
 
 def evaluate(archive, executable, expected_tracks):
-    totals = {k: scores() for k in ("yin_live", "nsdf_live", "yin_center", "nsdf_center")}
+    totals = {k: scores() for k in (f"{d}_{t}" for t in ("live", "center") for d in ("yin", "nsdf", "agreed", "tracked"))}
     tracks = []
     with zipfile.ZipFile(archive) as z:
         files = {pathlib.PurePosixPath(n).name: n for n in z.namelist() if not n.startswith("__MACOSX/") and not pathlib.PurePosixPath(n).name.startswith(".")}
@@ -82,7 +82,7 @@ def evaluate(archive, executable, expected_tracks):
                 center = end - int(row["evidence_samples"]) / (2 * rate)
                 for timing, t in (("live", end), ("center", center)):
                     ref = nearest(times, values, t)
-                    for detector in ("yin", "nsdf"):
+                    for detector in ("yin", "nsdf", "agreed", "tracked"):
                         f = float(row[detector + "_hz"])
                         if not math.isfinite(f) or f < 0:
                             raise ValueError("Invalid detector trace")
