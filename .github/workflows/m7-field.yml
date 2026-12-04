@@ -101,6 +101,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Verify no engine or plugin changes from qualified M6C
         run: git diff --exit-code ddbeb526ed57e7ac82a76e110d332fdd53b691b8 -- core model plugin assets CMakeLists.txt
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
