@@ -7,6 +7,7 @@ import hashlib
 import io
 import json
 import math
+import os
 import pathlib
 import re
 import subprocess
@@ -31,7 +32,8 @@ def evaluate(delay):
                 if w.getnchannels() != 1 or w.getsampwidth() != 2:
                     raise ValueError(n)
                 rate, pcm = w.getframerate(), w.readframes(w.getnframes())
-            r = subprocess.run([str(pathlib.Path(executable).resolve()), str(rate), delay], input=pcm, capture_output=True, check=True, timeout=45)
+            r = subprocess.run([str(pathlib.Path(executable).resolve()), str(rate), delay], input=pcm, capture_output=True, check=True, timeout=45,
+                               env=dict(os.environ, ANTIVALS_TRACE_EVENTS="1"))
             a, b = array.array("h"), array.array("f")
             a.frombytes(pcm)
             b.frombytes(r.stdout)
@@ -45,7 +47,10 @@ def evaluate(delay):
             energy_a = sum((v/32768)**2 for v in a)
             energy_b = sum(v*v for v in b)
             db = 10*math.log10(energy_b/energy_a) if energy_a>0 and energy_b>0 else None
-            seam = re.search(r"seams=(\d+) phase_refinements=(\d+)", r.stderr.decode())
+            log=r.stderr.decode()
+            seam = re.search(r"seams=(\d+) phase_refinements=(\d+)", log)
+            events=[dict(sample=int(s),type=k,reason=int(q),hz=float(f),ratio=float(r),wet=float(w))
+                    for s,k,q,f,r,w in re.findall(r"event sample=(\d+) type=(\w+) reason=(\d+) hz=([^ ]+) ratio=([^ ]+) wet=([^\s]+)",log)]
             # Aligned nonoverlapping 20ms local energy, exclude low-energy
             # source windows (-45dBFS) to avoid meaningless silence ratios.
             size = max(1, round(rate * .020))
@@ -59,12 +64,18 @@ def evaluate(delay):
                 db_local=10*math.log10(max(eb, 1e-30)/ea)
                 local.append(db_local)
                 if db_local < -6:
-                    severe_locations.append(dict(sample=start,time_s=start/rate,delta_db=db_local))
+                    nearby=[dict(ev,offset_ms=1000*(ev["sample"]-start)/rate)
+                            for ev in events if start-round(.040*rate)<=ev["sample"]<=start+size+round(.040*rate)]
+                    severe_locations.append(dict(sample=start,time_s=start/rate,delta_db=db_local,
+                                                 input_rms_dbfs=10*math.log10(ea/size),
+                                                 output_rms_dbfs=10*math.log10(max(eb,1e-30)/size),
+                                                 nearby_events=nearby))
             worst_windows = sorted(local)[:5]
             local.sort()
             tracks.append(dict(track=pathlib.PurePosixPath(n).name, samples=len(a), wet_samples=int(m[1]), renderer_faults=int(m[2]), peak=max(map(abs,b)), rms_delta_db=db,
                                bridged_seams=int(seam[1]) if seam else None, phase_refinements=int(seam[2]) if seam else None,
                                severe_locations=severe_locations, worst_windows_db=worst_windows,
+                               event_count=len(events), seam_reasons={key:int(re.search(key+r"=(\d+)",log)[1]) for key in ("seam_generation","seam_grain","seam_read") if key+"=" in log},
                                anchored_marks=int(re.search(r"anchored_marks=(\d+)",r.stderr.decode())[1]) if "anchored_marks=" in r.stderr.decode() else None,
                                planned_releases=int(re.search(r"planned_releases=(\d+)",r.stderr.decode())[1]) if "planned_releases=" in r.stderr.decode() else None,
                                envelope_grains=int(re.search(r"envelope_grains=(\d+)",r.stderr.decode())[1]) if "envelope_grains=" in r.stderr.decode() else None,
@@ -77,6 +88,7 @@ def evaluate(delay):
                    local_dips_below_minus_6db=sum(t["local_dips_below_minus_6db"] for t in tracks))
     for key in ("anchored_marks","planned_releases","envelope_grains"):
         summary[key]=sum(t[key] for t in tracks) if all(t[key] is not None for t in tracks) else None
+    summary["seam_reasons"]={key:sum(t["seam_reasons"].get(key,0) for t in tracks) for key in ("seam_generation","seam_grain","seam_read")} if all(t["seam_reasons"] for t in tracks) else None
     summary["severe_locations"]=[dict(track=t["track"],**loc) for t in tracks for loc in t["severe_locations"]]
     return dict(summary=summary, per_track=tracks)
 

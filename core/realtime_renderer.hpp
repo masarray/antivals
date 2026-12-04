@@ -21,6 +21,7 @@ public:
         samples_.fill(0);control_.fill(0);reference_.fill(0);clock_=0;epochCount_=0;phase_=0;generation_=0;
         lastVoiced_=false;active_=false;mix_=0;actualRatio_=1;left_={};right_={};faults_=0;bridgeCount_=0;historicalGrains_=0;bridgeRemaining_=0;bridgeStart_=lastOutput_=previousOutput_=0;bridgeSlope_=bridgePeak_=0;hadWet_=false;
         smoothRatio_=1;generationStart_=0;refinements_=0;anchoredMarks_=plannedReleases_=envelopeGrains_=0;
+        seamReasons_.fill(0);lastSeamReason_=0;
         lastMark_=-1;releaseGeneration_=0;releaseDeadline_=0;
     }
     [[nodiscard]] unsigned latency()const noexcept{return delay_;}
@@ -33,6 +34,8 @@ public:
     [[nodiscard]] std::uint64_t anchoredMarks()const noexcept{return anchoredMarks_;}
     [[nodiscard]] std::uint64_t plannedReleases()const noexcept{return plannedReleases_;}
     [[nodiscard]] std::uint64_t envelopeGrains()const noexcept{return envelopeGrains_;}
+    [[nodiscard]] unsigned lastSeamReason()const noexcept{return lastSeamReason_;}
+    [[nodiscard]] const std::array<std::uint64_t,3>& seamReasons()const noexcept{return seamReasons_;}
     float push(float input,double hz,double ratio,bool voiced,bool forceDry=false) noexcept {
         return pushLinked(input,input,hz,ratio,voiced,forceDry);
     }
@@ -64,14 +67,17 @@ public:
             }
         }
         lastVoiced_=voiced;
-        // 48-bit generation + 16-bit ratio; no separate per-sample ring.
-        // At 200 generations/s wrap takes >44,000 years.
+        // 47-bit voiced generation + wet-request bit + 16-bit ratio.
+        // At 200 generations/s wrap takes >22,000 years. Unity/bypass
+        // must not be confused with loss of acoustic generation.
         const auto encoded=static_cast<std::uint16_t>(std::lround((smoothRatio_-1)*65536)+32768);
-        control_[t&mask]=(voiced&&std::abs(ratio-1)>1e-5&&!forceDry?(generation_<<16):0)|encoded;
+        control_[t&mask]=(voiced?(generation_<<17):0)|
+            (voiced&&std::abs(ratio-1)>1e-5&&!forceDry?(std::uint64_t(1)<<16):0)|encoded;
         if(t<delay_)return 0; // declared fixed delay startup
         const auto n=t-delay_;
         const float dry=samples_[n&mask];
-        const auto desired=forceDry?0:(control_[n&mask]>>16);
+        const auto control=control_[n&mask];
+        const auto desired=forceDry||!(control&(std::uint64_t(1)<<16))?0:(control>>17);
         const double timelineRatio=1+(double(control_[n&mask]&65535)-32768)/65536;
         // Force-dry authority starts a short ramp only when wet is active.
         // A processor which has never rendered wet remains bit-exact delayed dry.
@@ -82,7 +88,7 @@ public:
         // No wet data across a newly voiced generation. At seams use a 3ms ramp.
         if(active_&&desired&&desired!=left_.generation){
             if(causalHistory_&&mix_<=1e-9){active_=false;hadWet_=false;actualRatio_=1;}
-            else return fallback(dry);
+            else return fallback(dry,0);
         }
         // Prime enough source history before any two-grain interpolation.
         if(!active_&&desired&&desired!=releaseGeneration_&&n>=static_cast<std::uint64_t>(std::ceil(rate_/70))){
@@ -101,7 +107,7 @@ public:
         // No extra audio delay and no future PCM access.
         const auto release=std::min(delay_,static_cast<unsigned>(std::ceil(.003*rate_)));
         if(causalHistory_&&wetAvailable&&desired==left_.generation&&release){
-            const auto ahead=(control_[(n+release)&mask]>>16);
+            const auto ahead=(control_[(n+release)&mask]>>17);
             if(ahead!=desired&&releaseGeneration_!=desired){
                 releaseGeneration_=desired;releaseDeadline_=n+release;++plannedReleases_;
             }
@@ -110,13 +116,13 @@ public:
         const double target=wetAvailable&&desired==left_.generation&&!releasing?1:0;
         const double step=1/(.003*rate_);
         mix_+=std::clamp(target-mix_,-step,step);
-        if(!wetAvailable)return fallback(dry);
+        if(!wetAvailable)return fallback(dry,1);
         if(mix_<=0){active_=false;actualRatio_=1;hadWet_=false;return emit(dry);}
         const double u=(double(n)-left_.center)/(right_.center-left_.center);
         const double w=.5-.5*std::cos(std::numbers::pi*u);
         double a=0,b=0;
         if(!read(left_.source+double(n)-left_.center,t,a)||!read(right_.source+double(n)-right_.center,t,b)){
-            ++faults_;return fallback(dry);
+            ++faults_;return fallback(dry,2);
         }
         // For admitted periodic cycles both tables use the same output
         // phase; their envelope amplitudes are interpolated in time.
@@ -130,13 +136,14 @@ private:
     // Emergency seam: bounded continuation of the last emitted trajectory,
     // fading to aligned dry. No stale grain reads or amplitude normalization.
     // Exact first sample and convex peak bound; legacy comparator retains hold.
-    float fallback(float dry)noexcept{
+    // Reasons: generation boundary, unavailable grain, invalid read.
+    float fallback(float dry,unsigned reason)noexcept{
         active_=false;mix_=0;actualRatio_=1;
         if(hadWet_){
             bridgeStart_=lastOutput_;bridgeSlope_=causalHistory_?double(lastOutput_)-previousOutput_:0;
             bridgePeak_=std::max(std::abs(double(lastOutput_)),std::abs(double(previousOutput_)));
             bridgeLength_=std::max(2u,static_cast<unsigned>(std::ceil(.0015*rate_)));
-            bridgeRemaining_=bridgeLength_;++bridgeCount_;hadWet_=false;
+            bridgeRemaining_=bridgeLength_;++bridgeCount_;++seamReasons_[reason];lastSeamReason_=reason;hadWet_=false;
             return bridge(dry);
         }
         return emit(dry);
@@ -305,5 +312,6 @@ private:
     double bridgeSlope_{},bridgePeak_{},smoothRatio_{1},ratioAlpha_{};
     std::uint64_t bridgeCount_{},historicalGrains_{},refinements_{},generationStart_{},anchoredMarks_{},plannedReleases_{},envelopeGrains_{},releaseGeneration_{},releaseDeadline_{};
     double lastMark_{-1};
+    std::array<std::uint64_t,3> seamReasons_{};unsigned lastSeamReason_{};
 };
 }

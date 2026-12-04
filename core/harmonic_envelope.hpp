@@ -48,14 +48,20 @@ public:
                 const double target=b+.5*d*(c-a)+.5*d*d*(a-2*b+c);
                 gain=std::exp(std::clamp(target-logmag[k],-1.38629436112,1.38629436112));
             }
-            x[k]*=gain;x[size-k]=std::conj(x[k]);
+            // The harmonic line spacing changes with F0. A fixed-pulse-area
+            // excitation has line amplitudes proportional to that spacing.
+            // This deterministic gain law is independent of input level,
+            // not normalization or dynamic gain control.
+            x[k]*=gain*ratio;x[size-k]=std::conj(x[k]);
         }
         x[size/2]=0;
         fft(x,true);
         // Reject large excursions rather than limiting/normalizing output.
         double sourcePeak=0,outPeak=0;
         for(unsigned i=0;i<size;++i){double a=0;if(!read(source-period+period*i/size,a))return false;sourcePeak=std::max(sourcePeak,std::abs(a));outPeak=std::max(outPeak,std::abs(x[i].real()));}
-        if(outPeak>1.35*sourcePeak)return false;
+        // Reject an envelope model whose reconstructed cycle peak is
+        // incompatible with the source. No peak clipping or AGC.
+        if(outPeak>1.08*sourcePeak)return false;
         for(unsigned i=0;i<size;++i)table[i]=static_cast<float>(x[i].real());
         return true;
     }

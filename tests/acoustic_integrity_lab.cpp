@@ -64,6 +64,7 @@ int main(){
     std::cout<<"vowel_cases=12 max_spectral_peak_error_hz="<<maxFormantError<<" max_local_dip_db="<<maxLocalDip<<" phase_refinements="<<refinements<<" anchored_marks="<<marks<<" envelope_grains="<<envelopeGrains<<" max_envelope_relative_error="<<maxEnvelopeRelativeError<<'\n';
     check(maxLocalDip<3,"steady vowel local level");
     check(marks>0&&envelopeGrains>0,"measured marks and envelope activation");
+    check(maxEnvelopeRelativeError<=.05,"explicit 5 percent spectral envelope fixture target");
     // The 5% goal remains an explicit qualification metric, not hidden by
     // coarse harmonic-bin resolution or relaxed regression admission.
     // A one-sample analysis interruption forces a generation boundary
