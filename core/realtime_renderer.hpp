@@ -5,19 +5,21 @@
 #include <cstdint>
 #include <numbers>
 namespace antivals {
-// Experimental two-grain pitch-synchronous renderer. Predicted phase epochs,
-// not GCI detection. Fixed 32 ms delay is a lab comparator, NOT Live mode.
+// Two-grain pitch-synchronous renderer. Predicted epochs with bounded
+// waveform-similarity refinement in causal mode; not measured GCIs.
+// Fixed 32 ms legacy comparison is not Live mode.
 // One audio owner. No allocation, locking, worker, or unbounded search.
 class RealtimeRenderer {
 public:
     bool prepare(double rate,double delayMs=32,bool causalHistory=false) noexcept {
         ready_=(rate==44100||rate==48000||rate==96000)&&std::isfinite(delayMs)&&delayMs>=5&&delayMs<=32;
         rate_=ready_?rate:0;delay_=ready_?static_cast<unsigned>(std::ceil(delayMs*.001*rate)):0;
-        causalHistory_=causalHistory;reset();return ready_;
+        causalHistory_=causalHistory;ratioAlpha_=ready_?-std::expm1(-1/(.001*rate_)):0;reset();return ready_;
     }
     void reset() noexcept {
-        samples_.fill(0);control_.fill(0);clock_=0;epochCount_=0;phase_=0;generation_=0;
-        lastVoiced_=false;active_=false;mix_=0;actualRatio_=1;left_={};right_={};faults_=0;bridgeCount_=0;historicalGrains_=0;bridgeRemaining_=0;bridgeStart_=lastOutput_=0;hadWet_=false;
+        samples_.fill(0);control_.fill(0);reference_.fill(0);clock_=0;epochCount_=0;phase_=0;generation_=0;
+        lastVoiced_=false;active_=false;mix_=0;actualRatio_=1;left_={};right_={};faults_=0;bridgeCount_=0;historicalGrains_=0;bridgeRemaining_=0;bridgeStart_=lastOutput_=previousOutput_=0;bridgeSlope_=bridgePeak_=0;hadWet_=false;
+        smoothRatio_=1;generationStart_=0;refinements_=0;
     }
     [[nodiscard]] unsigned latency()const noexcept{return delay_;}
     [[nodiscard]] double mix()const noexcept{return mix_;}
@@ -25,39 +27,60 @@ public:
     [[nodiscard]] std::uint64_t faults()const noexcept{return faults_;}
     [[nodiscard]] std::uint64_t bridgedSeams()const noexcept{return bridgeCount_;}
     [[nodiscard]] std::uint64_t historicalGrains()const noexcept{return historicalGrains_;}
+    [[nodiscard]] std::uint64_t phaseRefinements()const noexcept{return refinements_;}
     float push(float input,double hz,double ratio,bool voiced,bool forceDry=false) noexcept {
+        return pushLinked(input,input,hz,ratio,voiced,forceDry);
+    }
+    // Both stereo channels receive exactly the same phase guide. Never use
+    // independent per-channel similarity decisions for linked stereo.
+    float pushLinked(float input,float guide,double hz,double ratio,bool voiced,bool forceDry=false) noexcept {
         if(!std::isfinite(input)||std::abs(input)>1e6f){input=0;++faults_;voiced=false;}
         if(!ready_)return input;
         const auto t=clock_++;
         samples_[t&mask]=input;
+        if(causalHistory_&&(t%referenceStride)==0)
+            reference_[(t/referenceStride)&referenceMask]=std::isfinite(guide)&&std::abs(guide)<=1e6f?guide:0;
         voiced=voiced&&std::isfinite(hz)&&hz>=70&&hz<=1000&&std::isfinite(ratio);
         ratio=voiced?std::clamp(ratio,.8,1.25):1;
+        // One causal 1ms command smoother, initialized at each voiced onset.
+        // Store the command on the output timeline, not the chosen source epoch.
+        if(causalHistory_){
+            if(!voiced||!lastVoiced_)smoothRatio_=ratio;
+            else smoothRatio_+=ratioAlpha_*(ratio-smoothRatio_);
+        }else smoothRatio_=ratio;
         // Keep epoch clock advancing at unity; disabled correction is a distinct control state.
         if(voiced){
             const double period=rate_/hz;
-            if(!lastVoiced_){++generation_;phase_=0;addEpoch(double(t),period,ratio);}
+            if(!lastVoiced_){++generation_;generationStart_=t;phase_=0;addEpoch(double(t),period,ratio);}
             else {
                 phase_+=1/period;
                 if(phase_>=1){phase_-=1;addEpoch(double(t)-phase_*period,period,ratio);}
             }
         }
         lastVoiced_=voiced;
-        control_[t&mask]=voiced&&std::abs(ratio-1)>1e-5&&!forceDry?generation_:0;
+        // 48-bit generation + 16-bit ratio; no separate per-sample ring.
+        // At 200 generations/s wrap takes >44,000 years.
+        const auto encoded=static_cast<std::uint16_t>(std::lround((smoothRatio_-1)*65536)+32768);
+        control_[t&mask]=(voiced&&std::abs(ratio-1)>1e-5&&!forceDry?(generation_<<16):0)|encoded;
         if(t<delay_)return 0; // declared fixed delay startup
         const auto n=t-delay_;
         const float dry=samples_[n&mask];
-        const auto desired=forceDry?0:control_[n&mask];
+        const auto desired=forceDry?0:(control_[n&mask]>>16);
+        const double timelineRatio=1+(double(control_[n&mask]&65535)-32768)/65536;
+        // Force-dry authority starts a short ramp only when wet is active.
+        // A processor which has never rendered wet remains bit-exact delayed dry.
         if(bridgeRemaining_)return bridge(dry);
         // No wet data across a newly voiced generation. At seams use a 3ms ramp.
         if(active_&&desired&&desired!=left_.generation)return fallback(dry);
         // Prime enough source history before any two-grain interpolation.
         if(!active_&&desired&&n>=static_cast<std::uint64_t>(std::ceil(rate_/70))){
-            active_=makeGrain(double(n),desired,left_,double(n))&&makeGrain(left_.center+left_.period/left_.ratio,desired,right_,double(n));
+            active_=makeGrain(double(n),desired,left_,double(n),t,timelineRatio,nullptr)&&
+                makeGrain(left_.center+left_.period/left_.ratio,desired,right_,double(n),t,timelineRatio,&left_);
         }
         if(active_&&double(n)>=right_.center){
             left_=right_;
             Grain next{};
-            if(makeGrain(left_.center+left_.period/left_.ratio,left_.generation,next,double(n)))right_=next;
+            if(makeGrain(left_.center+left_.period/left_.ratio,left_.generation,next,double(n),t,timelineRatio,&left_))right_=next;
             else active_=false;
         }
         const bool wetAvailable=active_&&right_.center>double(n)&&left_.center<=double(n);
@@ -65,7 +88,7 @@ public:
         const double step=1/(.003*rate_);
         mix_+=std::clamp(target-mix_,-step,step);
         if(!wetAvailable)return fallback(dry);
-        if(mix_<=0){active_=false;actualRatio_=1;hadWet_=false;lastOutput_=dry;return dry;}
+        if(mix_<=0){active_=false;actualRatio_=1;hadWet_=false;return emit(dry);}
         const double u=(double(n)-left_.center)/(right_.center-left_.center);
         const double w=.5-.5*std::cos(std::numbers::pi*u);
         double a=0,b=0;
@@ -74,35 +97,43 @@ public:
         }
         actualRatio_=left_.ratio;
         hadWet_=true;
-        lastOutput_=static_cast<float>(double(dry)+mix_*(a+(b-a)*w-double(dry)));
-        return lastOutput_;
+        return emit(static_cast<float>(double(dry)+mix_*(a+(b-a)*w-double(dry))));
     }
 private:
-    // Only when a wet grain is suddenly lost, bridge last emitted sample to
-    // aligned dry. Convex interpolation cannot create a new amplitude overshoot.
-    // Do not retrigger on ordinary dry; new wet waits until bridge is finished.
+    // Emergency seam: bounded continuation of the last emitted trajectory,
+    // fading to aligned dry. No stale grain reads or amplitude normalization.
+    // Exact first sample and convex peak bound; legacy comparator retains hold.
     float fallback(float dry)noexcept{
         active_=false;mix_=0;actualRatio_=1;
         if(hadWet_){
-            bridgeStart_=lastOutput_;bridgeLength_=std::max(2u,static_cast<unsigned>(std::ceil(.0015*rate_)));
+            bridgeStart_=lastOutput_;bridgeSlope_=causalHistory_?double(lastOutput_)-previousOutput_:0;
+            bridgePeak_=std::max(std::abs(double(lastOutput_)),std::abs(double(previousOutput_)));
+            bridgeLength_=std::max(2u,static_cast<unsigned>(std::ceil(.0015*rate_)));
             bridgeRemaining_=bridgeLength_;++bridgeCount_;hadWet_=false;
             return bridge(dry);
         }
-        return lastOutput_=dry;
+        return emit(dry);
     }
     float bridge(float dry)noexcept{
         const double u=double(bridgeRemaining_-1)/double(bridgeLength_-1);
         const double w=u*u*(3-2*u);
+        const double elapsed=double(bridgeLength_-bridgeRemaining_);
+        // Limit extrapolation to 4 samples of slope and the recent output
+        // range. Scale-equivariant even for >0dBFS float; no output limiter.
+        const double continuation=std::clamp(double(bridgeStart_)+bridgeSlope_*std::min(elapsed,4.)*u,
+                                             -bridgePeak_,bridgePeak_);
         --bridgeRemaining_;
-        return lastOutput_=static_cast<float>(w*bridgeStart_+(1-w)*dry);
+        return emit(static_cast<float>(w*continuation+(1-w)*dry));
     }
+    float emit(float sample) noexcept {previousOutput_=lastOutput_;return lastOutput_=sample;}
     struct Epoch {double source{},period{},ratio{1};std::uint64_t generation{};};
     struct Grain {double center{},source{},period{},ratio{1};std::uint64_t generation{};};
     static constexpr unsigned capacity=8192,mask=capacity-1,epochCapacity=128;
     void addEpoch(double pos,double period,double ratio)noexcept{
         epochs_[epochCount_&(epochCapacity-1)]={pos,period,ratio,generation_};++epochCount_;
     }
-    bool makeGrain(double center,std::uint64_t generation,Grain& g,double outputStart) noexcept{
+    bool makeGrain(double center,std::uint64_t generation,Grain& g,double outputStart,
+                   std::uint64_t now,double timelineRatio,const Grain* previous) noexcept{
         double best=1e30;const Epoch* chosen=nullptr;
         const auto count=std::min<std::uint64_t>(epochCount_,epochCapacity);
         for(std::uint64_t i=0;i<count;++i){
@@ -117,7 +148,57 @@ private:
         }
         if(!chosen||best>chosen->period*(causalHistory_?2.25:.8))return false;
         if(causalHistory_&&best>chosen->period*.8)++historicalGrains_;
-        g={center,chosen->source,chosen->period,chosen->ratio,generation};return true;
+        g={center,chosen->source,chosen->period,causalHistory_?std::clamp(timelineRatio,.8,1.25):chosen->ratio,generation};
+        if(causalHistory_&&generation==generation_&&desiredSimilarity(g,previous,outputStart,now))++refinements_;
+        return true;
+    }
+    // Bounded reference history at hostRate/4 (4096 host samples).
+    // Compare a backward-only pre-roll at the overlap entry. The candidate
+    // remains inside the existing causal read budget. No per-sample search.
+    static constexpr unsigned referenceStride=4,referenceCapacity=1024,referenceMask=referenceCapacity-1;
+    bool refRead(double pos,std::uint64_t now,double& value)const noexcept {
+        const double end=double(now/referenceStride*referenceStride);
+        if(pos<double(generationStart_)||pos<0||pos+referenceStride>end||
+           end-pos>=double((referenceCapacity-1)*referenceStride))return false;
+        const double q=pos/referenceStride;const auto i=static_cast<std::uint64_t>(q);
+        const double a=reference_[i&referenceMask],b=reference_[(i+1)&referenceMask];
+        value=a+(b-a)*(q-double(i));return true;
+    }
+    bool desiredSimilarity(Grain& g,const Grain* previous,double outputStart,std::uint64_t now) const noexcept {
+        if(previous&&previous->generation!=g.generation)return false;
+        const double anchor=previous?previous->source+outputStart-previous->center:outputStart;
+        const double incoming=g.source+outputStart-g.center;
+        const double period=g.period;
+        // Narrow local correction for overlap; wider phase alignment only
+        // for wet entry. Keep the waveform itself at original sample rate.
+        const double radius=period*(previous?.065:.5);
+        const double spacing=std::max(4.,period/16);
+        std::array<double,12> target{};double aa=0;
+        for(unsigned j=0;j<target.size();++j){
+            if(!refRead(anchor-(j+1)*spacing,now,target[j]))return false;
+            aa+=target[j]*target[j];
+        }
+        if(aa<1e-16)return false;
+        auto score=[&](double shift) noexcept {
+            if(g.source+shift>g.center+double(delay_)-2||incoming+shift<0)return -2.;
+            double bb=0,ab=0;
+            for(unsigned j=0;j<target.size();++j){
+                double b=0;
+                if(!refRead(incoming+shift-(j+1)*spacing,now,b))return -2.;
+                bb+=b*b;ab+=target[j]*b;
+            }
+            if(bb<1e-16)return -2.;
+            return ab/std::sqrt(aa*bb);
+        };
+        const double base=score(0);if(base> .995)return false;
+        double best=base,offset=0;
+        for(int k=-4;k<=4;++k)if(k){
+            const double shift=radius*k/4;
+            const double s=score(shift)-.012*std::abs(k)/4;
+            if(s>best){best=s;offset=shift;}
+        }
+        if(offset==0||best<.65||best<base+.025)return false;
+        g.source+=offset;return true;
     }
     bool read(double pos,std::uint64_t now,double& value)const noexcept{
         if(pos<0||pos>=double(now)||double(now)-pos>=capacity-1)return false;
@@ -125,11 +206,14 @@ private:
         value=a+(b-a)*(pos-double(i));return true;
     }
     std::array<float,capacity> samples_{};
+    std::array<float,referenceCapacity> reference_{};
     std::array<std::uint64_t,capacity> control_{};
     std::array<Epoch,epochCapacity> epochs_{};
     Grain left_{},right_{};double rate_{},phase_{},mix_{},actualRatio_{1};
     std::uint64_t clock_{},epochCount_{},generation_{},faults_{};
     unsigned delay_{},bridgeLength_{},bridgeRemaining_{};bool ready_{},causalHistory_{},lastVoiced_{},active_{},hadWet_{};
-    float bridgeStart_{},lastOutput_{};std::uint64_t bridgeCount_{},historicalGrains_{};
+    float bridgeStart_{},lastOutput_{},previousOutput_{};
+    double bridgeSlope_{},bridgePeak_{},smoothRatio_{1},ratioAlpha_{};
+    std::uint64_t bridgeCount_{},historicalGrains_{},refinements_{},generationStart_{};
 };
 }

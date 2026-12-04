@@ -28,6 +28,8 @@ public:
     void setMusic(MusicObservation guide,std::uint64_t epoch)noexcept{guide_=guide;epoch_=epoch;}
     [[nodiscard]] unsigned latency()const noexcept{return ready_?renderer_.latency():0;}
     [[nodiscard]] const RuntimeObservation& latest()const noexcept{return telemetry_;}
+    [[nodiscard]] std::uint64_t bridgedSeams()const noexcept{return renderer_.bridgedSeams();}
+    [[nodiscard]] std::uint64_t phaseRefinements()const noexcept{return renderer_.phaseRefinements();}
     float push(float input)noexcept{return render(input,0,input,false).first;}
     std::pair<float,float> pushStereo(float left,float right)noexcept{
         // Linked pitch intent. Mid guide unless destructive cancellation; energy
@@ -50,8 +52,8 @@ private:
             command_=intent_.update(estimate_,clock_,config_,midi_,guide_,epoch_,static_cast<std::uint64_t>(rate_),config_.get(ParameterId::Speed)==0?ExpressionMode::Hard:ExpressionMode::Natural);
         }
         const bool dry=config_.get(ParameterId::Bypass)!=0||config_.get(ParameterId::Amount)==0||(config_.get(ParameterId::ManualMask)==0&&static_cast<int>(config_.get(ParameterId::Source))==0);
-        const auto y=renderer_.push(input,estimate_.hz,command_.ratio,estimate_.voiced&&command_.target.target.valid,dry);
-        const float yr=stereo?right_.push(right,estimate_.hz,command_.ratio,estimate_.voiced&&command_.target.target.valid,dry):0;
+        const auto y=renderer_.pushLinked(input,guide,estimate_.hz,command_.ratio,estimate_.voiced&&command_.target.target.valid,dry);
+        const float yr=stereo?right_.pushLinked(right,guide,estimate_.hz,command_.ratio,estimate_.voiced&&command_.target.target.valid,dry):0;
         telemetry_={clock_,estimate_.hz,command_.correctionCents,renderer_.ratio(),renderer_.mix(),command_.target.target.valid?command_.target.target.note:-1,command_.target.source,estimate_.voiced,renderer_.faults()+(stereo?right_.faults():0),command_.effectiveSpeedMs,command_.gesture};
         return {y,yr};
     }

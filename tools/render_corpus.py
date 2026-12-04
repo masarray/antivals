@@ -45,8 +45,27 @@ def evaluate(delay):
             energy_a = sum((v/32768)**2 for v in a)
             energy_b = sum(v*v for v in b)
             db = 10*math.log10(energy_b/energy_a) if energy_a>0 and energy_b>0 else None
-            tracks.append(dict(track=pathlib.PurePosixPath(n).name, samples=len(a), wet_samples=int(m[1]), renderer_faults=int(m[2]), peak=max(map(abs,b)), rms_delta_db=db))
+            seam = re.search(r"seams=(\d+) phase_refinements=(\d+)", r.stderr.decode())
+            # Aligned nonoverlapping 20ms local energy, exclude low-energy
+            # source windows (-45dBFS) to avoid meaningless silence ratios.
+            size = max(1, round(rate * .020))
+            local = []
+            for start in range(0, len(a)-size+1, size):
+                ea = sum((v/32768)**2 for v in a[start:start+size])
+                if ea/size < 10**(-45/10):
+                    continue
+                eb = sum(v*v for v in b[start:start+size])
+                local.append(10*math.log10(max(eb, 1e-30)/ea))
+            local.sort()
+            tracks.append(dict(track=pathlib.PurePosixPath(n).name, samples=len(a), wet_samples=int(m[1]), renderer_faults=int(m[2]), peak=max(map(abs,b)), rms_delta_db=db,
+                               bridged_seams=int(seam[1]) if seam else None, phase_refinements=int(seam[2]) if seam else None,
+                               local_windows=len(local), local_dips_below_minus_6db=sum(v < -6 for v in local),
+                               local_p01_db=local[int(.01*(len(local)-1))] if local else None))
     summary = dict(delay_ms=float(delay), tracks=len(tracks), samples=sum(t["samples"] for t in tracks), wet_samples=sum(t["wet_samples"] for t in tracks), renderer_faults=sum(t["renderer_faults"] for t in tracks), max_peak=max(t["peak"] for t in tracks), max_abs_rms_delta_db=max(abs(t["rms_delta_db"]) for t in tracks if t["rms_delta_db"] is not None))
+    summary.update(bridged_seams=sum(t["bridged_seams"] or 0 for t in tracks) if all(t["bridged_seams"] is not None for t in tracks) else None,
+                   phase_refinements=sum(t["phase_refinements"] or 0 for t in tracks) if all(t["phase_refinements"] is not None for t in tracks) else None,
+                   local_windows=sum(t["local_windows"] for t in tracks),
+                   local_dips_below_minus_6db=sum(t["local_dips_below_minus_6db"] for t in tracks))
     return dict(summary=summary, per_track=tracks)
 
 result = evaluate(delay)
