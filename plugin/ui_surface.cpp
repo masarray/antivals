@@ -10,10 +10,10 @@ namespace {
 const Color whiteInk(255,232,226,241),muted(255,184,174,201),accent(255,168,235,226);
 const wchar_t* notes[]={L"C",L"C\u266f",L"D",L"D\u266f",L"E",L"F",L"F\u266f",L"G",L"G\u266f",L"A",L"A\u266f",L"B"};
 const wchar_t* sources[]={L"Manual",L"Listen",L"Music",L"MIDI"};
-void label(Graphics& g,const wchar_t* s,float x,float y,float w,float h,float size,Color color,bool center=true,bool bold=false){
+void label(Graphics& g,const wchar_t* s,float x,float y,float w,float h,float size,Color color,bool center=true,bool bold=false,bool right=false){
     Font f(bold?L"Segoe UI":L"Segoe UI Semibold",size,bold?FontStyleBold:FontStyleRegular,UnitPixel);
     SolidBrush b(color);StringFormat fmt;
-    fmt.SetAlignment(center?StringAlignmentCenter:StringAlignmentNear);
+    fmt.SetAlignment(right?StringAlignmentFar:center?StringAlignmentCenter:StringAlignmentNear);
     fmt.SetLineAlignment(StringAlignmentCenter);fmt.SetFormatFlags(StringFormatFlagsNoWrap);
     g.DrawString(s,-1,&f,RectF(x,y,w,h),&fmt,&b);
 }
@@ -33,11 +33,18 @@ template<std::size_t N>void ring(Graphics& g,const Tick(&ticks)[N],double value)
         g.DrawLine(&p,ticks[i].x1,ticks[i].y1,ticks[i].x2,ticks[i].y2);
     }
 }
-void digits(Graphics& g,Bitmap& atlas,int value,int cx,int top,double glyphScale){
-    const auto s=std::to_wstring(value);
-    const int h=int(std::round(37*glyphScale)),w=int(std::round(18*glyphScale)),step=int(std::round(22*glyphScale));
-    const int start=cx-(int(s.size()-1)*step+w)/2;
-    for(std::size_t i=0;i<s.size();++i){int d=s[i]==L'-'?10:s[i]-L'0';crop(g,atlas,{start+int(i)*step,top,w,h},d*24+2,850,18,37);}
+void digits(Graphics& g,int value,int cx,int top,double glyphScale){
+    const auto text=std::to_wstring(value);const float scale=float(glyphScale),step=22*scale;
+    const float start=float(cx)-(float(text.size()-1)*step+18*scale)*.5f;
+    SolidBrush lit(Color(255,246,242,252)),unlit(Color(155,57,52,65));
+    for(unsigned i=0;i<text.size();++i){
+        const unsigned mask=digitMasks[text[i]==L'-'?10:unsigned(text[i]-L'0')];
+        for(unsigned seg=0;seg<7;++seg){
+            const auto& shape=digitSegments[seg];PointF pts[6];
+            for(unsigned j=0;j<shape.count;++j)pts[j]=PointF(start+i*step+shape.points[j][0]*scale,top+shape.points[j][1]*scale);
+            g.FillPolygon(mask&(1u<<seg)?&lit:&unlit,pts,shape.count);
+        }
+    }
 }
 }
 Surface::~Surface(){staticLayer_.reset();for(auto& strip:historyStrips_)strip.reset();atlas_.reset();if(stream_)stream_->Release();if(token_)GdiplusShutdown(token_);}
@@ -97,8 +104,9 @@ void Surface::paintStatic(Graphics& g,const EditorState& s)const{
     // All fixed captions are vector text at actual device scale.
     for(const auto& t:staticCaptions){
         const Color ink(255,BYTE(t.rgb>>16),BYTE(t.rgb>>8),BYTE(t.rgb));
-        const float span=t.center?240.f:std::min(260.f,float(width)-t.x);
-        label(g,t.text,t.center?t.x-span*.5f:t.x-2.f,t.y-t.size*1.03f,span,t.size*1.24f,t.size,ink,t.center,t.bold);
+        const float span=t.anchor?240.f:std::min(260.f,float(width)-t.x);
+        const float x=t.anchor==1?t.x-span*.5f:t.anchor==2?t.x-span+2.f:t.x-2.f;
+        label(g,t.text,x,t.y-t.size*1.03f,span,t.size*1.24f,t.size,ink,t.anchor==1,t.bold,t.anchor==2);
     }
     const auto src=std::clamp(int(c.get(ParameterId::Source)),0,3);
     label(g,sources[src],270,14,61,33,13,whiteInk,false);
@@ -121,10 +129,10 @@ void Surface::paintStatic(Graphics& g,const EditorState& s)const{
     ring(g,amountTicks,normalize(ParameterId::Amount,c.get(ParameterId::Amount)));
     ring(g,sustainTicks,normalize(ParameterId::Sustain,c.get(ParameterId::Sustain)));
     const double displayedSpeed=c.get(ParameterId::Speed)==0?-c.get(ParameterId::HardLead):c.get(ParameterId::Speed);
-    digits(g,a,int(std::lround(displayedSpeed)),139,255,1.10);
-    digits(g,a,int(std::lround(c.get(ParameterId::Amount))),941,174,.85);
+    digits(g,int(std::lround(displayedSpeed)),139,255,1.10);
+    digits(g,int(std::lround(c.get(ParameterId::Amount))),941,174,.85);
     const int sv=int(std::lround(c.get(ParameterId::Sustain)));
-    digits(g,a,sv,941,336,sv<=-100?.72:.85);
+    digits(g,sv,941,336,sv<=-100?.72:.85);
 
     const int detected=s.fresh&&s.telemetry.note>=0&&s.telemetry.note<=127?s.telemetry.note:-1;
     const wchar_t* st[]={L"Off",L"Short",L"Mid",L"Long"};

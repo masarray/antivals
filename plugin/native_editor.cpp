@@ -273,14 +273,7 @@ private:
         const auto& w=workflow();
         Font font(L"Segoe UI Semibold",12,FontStyleRegular,UnitPixel);
         StringFormat fmt;fmt.SetAlignment(StringAlignmentCenter);fmt.SetLineAlignment(StringAlignmentCenter);
-        const auto button=[&](antivals::ui::Rect r,const wchar_t* text,bool selected,bool enabled){
-            SolidBrush fg(enabled?Color(255,240,234,249):Color(255,119,112,130));
-            chromeFace(g,r,state_.motion,selected,enabled,6);
-            g.DrawString(text,-1,&font,RectF(float(r.x),float(r.y),float(r.w),float(r.h)),&fmt,&fg);
-        };
-        button(undoButton,L"\u21B6",false,w.canUndo());button(redoButton,L"\u21B7",false,w.canRedo());
-        button(aButton,L"A",w.active()==0,true);button(copyButton,w.active()==0?L"\u2192":L"\u2190",false,true);button(bButton,L"B",w.active()==1,true);
-        button(openPresetButton,L"Open",false,true);button(savePresetButton,L"Save",false,true);
+        paintWorkflowButtons(g,state_.motion,w.active(),w.canUndo(),w.canRedo());
         if(groupNotice_&&GetTickCount64()<groupNoticeUntil_){
             RectF box(630.f,124.f,427.f,26.f);SolidBrush bg(Color(245,31,27,42)),ink(Color(255,230,221,245));
             Pen edge(Color(255,91,77,113),1);g.FillRectangle(&bg,box);g.DrawRectangle(&edge,box);

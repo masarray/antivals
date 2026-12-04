@@ -164,6 +164,11 @@ int main(int argc,char** argv){
    std::sort(paintMs.begin(),paintMs.end());
    std::cout<<"native paint median_ms="<<paintMs[60]<<" p95_ms="<<paintMs[113]<<" max_ms="<<paintMs.back()<<'\n';
    const auto speed=static_cast<ParamID>(ParameterId::Speed);const auto before=controller->getParamNormalized(speed);
+   const auto beforeHover=handler->edits;
+   SendMessageW(child,WM_MOUSEMOVE,0,MAKELPARAM(280,30));
+   for(int i=0;i<10;++i){Sleep(16);SendMessageW(child,WM_TIMER,1,0);}
+   SendMessageW(child,WM_MOUSELEAVE,0,0);
+   check(handler->edits==beforeHover,"hover is visual only");
    SendMessageW(child,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(139,295));
    SendMessageW(child,WM_MOUSEMOVE,MK_LBUTTON,MAKELPARAM(139,255));
    SendMessageW(child,WM_LBUTTONUP,0,MAKELPARAM(139,255));

@@ -1,4 +1,5 @@
 #include "ui_surface.hpp"
+#include "ui_chrome.hpp"
 #include <iostream>
 #include <cwchar>
 #include <chrono>
@@ -10,7 +11,7 @@ int main(){
     const CLSID png={0x557cf406,0x1a04,0x11d3,{0x9a,0x73,0,0,0xf8,0x1e,0xf3,0x2e}};
     auto render=[&](const wchar_t* file,int scale){
         Gdiplus::Bitmap b(width*scale,height*scale,PixelFormat32bppPARGB);
-        {Gdiplus::Graphics g(&b);g.ScaleTransform(float(scale),float(scale));surface.paint(g,state);}
+        {Gdiplus::Graphics g(&b);g.ScaleTransform(float(scale),float(scale));surface.paint(g,state);paintWorkflowButtons(g,state.motion,0,state.fresh,false);}
         if(b.GetLastStatus()!=Gdiplus::Ok||b.Save(file,&png)!=Gdiplus::Ok)return false;
         return true;
     };
@@ -34,6 +35,8 @@ int main(){
     if(!render(L"ui-active.png",1)||!render(L"ui-active-200.png",2))return 1;
     for(int i=0;i<12;++i)state.motion.advance(64,0,-1,0,.016f);
     if(!render(L"ui-control-open.png",1))return 1;
+    for(int i=0;i<12;++i)state.motion.advance(64,1,1,-1,.016f);
+    if(!render(L"ui-control-pressed.png",1))return 1;
     for(int i=0;i<12;++i)state.motion.advance(64,-1,-1,-1,.016f);
     // Cache-warm active animation measurement, not PNG compression time.
     Gdiplus::Bitmap bench(width,height,PixelFormat32bppPARGB);

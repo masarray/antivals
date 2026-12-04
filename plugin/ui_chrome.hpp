@@ -21,6 +21,19 @@ inline void chromeFace(Gdiplus::Graphics& g,Rect r,const UiMotion& m,bool select
     Pen shine(Color(byte(35+22*h-24*p),237,226,255),1.f);
     g.DrawLine(&shine,float(r.x+radius),float(r.y+1),float(r.x+r.w-radius),float(r.y+1));
 }
+inline void paintWorkflowButtons(Gdiplus::Graphics& g,const UiMotion& m,int slot,bool canUndo,bool canRedo){
+    using namespace Gdiplus;
+    Font font(L"Segoe UI Semibold",12,FontStyleRegular,UnitPixel);
+    StringFormat fmt;fmt.SetAlignment(StringAlignmentCenter);fmt.SetLineAlignment(StringAlignmentCenter);
+    auto button=[&](Rect r,const wchar_t* text,bool selected,bool enabled){
+        SolidBrush fg(enabled?Color(255,240,234,249):Color(255,119,112,130));
+        chromeFace(g,r,m,selected,enabled,6);
+        g.DrawString(text,-1,&font,RectF(float(r.x),float(r.y),float(r.w),float(r.h)),&fmt,&fg);
+    };
+    button(undoButton,L"\u21B6",false,canUndo);button(redoButton,L"\u21B7",false,canRedo);
+    button(aButton,L"A",slot==0,true);button(copyButton,slot==0?L"\u2192":L"\u2190",false,true);
+    button(bButton,L"B",slot==1,true);button(openPresetButton,L"Open",false,true);button(savePresetButton,L"Save",false,true);
+}
 inline void controlChevron(Gdiplus::Graphics& g,Rect r,const UiMotion& m,bool side=false){
     using namespace Gdiplus;
     const int id=actionIndex(r);if(id<0)return;
