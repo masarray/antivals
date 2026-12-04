@@ -22,7 +22,7 @@ if(NOT EXISTS "${ANTIVALS_UI_ATLAS}" OR NOT EXISTS "${ANTIVALS_UI_DIR}/ui_ticks.
   message(FATAL_ERROR "Generate native UI atlas with tools/build_ui_assets.py and tools/rasterize_ui.cjs")
 endif()
 configure_file(ui_asset.rc.in "${CMAKE_BINARY_DIR}/ui_asset.rc" @ONLY)
-smtg_add_vst3plugin(AntiValsAudition PACKAGE_NAME "AntiVals-Audition" SOURCES_LIST vst3_adapter.cpp native_editor.cpp ui_surface.cpp "${CMAKE_BINARY_DIR}/ui_asset.rc")
+smtg_add_vst3plugin(AntiValsAudition PACKAGE_NAME "AntiVals-Audition" SOURCES_LIST vst3_adapter.cpp native_editor.cpp native_window.cpp ui_surface.cpp "${CMAKE_BINARY_DIR}/ui_asset.rc")
 target_include_directories(AntiValsAudition PRIVATE "${ANTIVALS_UI_DIR}")
 target_link_libraries(AntiValsAudition PRIVATE gdiplus shlwapi gdi32 user32 comdlg32 ole32)
 add_executable(ui_render_test ui_render_test.cpp ui_surface.cpp "${CMAKE_BINARY_DIR}/ui_asset.rc")
