@@ -1,20 +1,21 @@
 """Fixed independent professional-vocal subset, no tuning or audio redistribution.
 VocalSet v1 DOI 10.5281/zenodo.1193957. Continuity/level measures only.
-Select one lexicographically first long-tone per singer for each fixed technique
-(straight, vibrato, breathy) available. Report missing cells; no replacement
+Select one lexicographically first file per singer per predeclared cell:
+long-tone straight, scale vibrato, scale breathy (if available). Report missing cells; no replacement
 based on output quality. Full archive checksum verified in CI.
 """
 import array, hashlib, io, json, math, os, pathlib, re, subprocess, sys, wave, zipfile
 if sys.argv[1]=="--gate":
     r=json.loads(pathlib.Path(sys.argv[2]).read_text())
     s=r["summary"]
-    if s["singers"]!=20 or s["clips"]<40 or s["faults"] or s["nonfinite"] or s["max_peak"]>1.000001:
+    if s["singers"]!=20 or s["clips"]<40 or any(sum(x["technique"]==t for x in r["per_clip"])<10 for t in ("straight","vibrato","breathy")) or s["faults"] or s["nonfinite"] or s["max_peak"]>1.000001:
         raise ValueError("professional vocal basic safety/coverage gate")
     print("M7 professional corpus basic safety PASS; acoustic dips/RMS/seams remain reported, not perceptual certification")
     sys.exit(0)
 archive,exe,output=sys.argv[1:4]
 exe=str(pathlib.Path(exe).resolve())
 techniques=("straight","vibrato","breathy")
+contexts={"straight":("long_tones","longtones","long_tone"),"vibrato":("scales",),"breathy":("scales",)}
 with open(archive,"rb") as f:
     if hashlib.file_digest(f,"md5").hexdigest()!="c44f60d34b8724b9a6f6d15e0a3158a9":raise ValueError("VocalSet checksum")
 def unpack(z,name):
@@ -38,9 +39,8 @@ with zipfile.ZipFile(archive) as z:
         singer=next((p for p in parts if re.fullmatch(r"(?:female|male)[_ -]?\d+",p)),None)
         if not singer:continue
         singers.add(singer)
-        if "long_tones" not in parts and "longtones" not in parts and "long_tone" not in parts:continue
         for t in techniques:
-            if t in parts:chosen.setdefault((singer,t),n)
+            if t in parts and any(c in parts for c in contexts[t]):chosen.setdefault((singer,t),n)
     if len(singers)!=20:raise ValueError("unexpected singer set "+repr(sorted(singers)))
     for singer in sorted(singers):
         for tech in techniques:
@@ -69,5 +69,5 @@ with zipfile.ZipFile(archive) as z:
                 if d< -6:dips.append(dict(time_s=i/rate,db=d))
             rows.append(dict(singer=singer,technique=tech,path=n,rate=rate,source_width=width,samples=len(a),peak=max(map(abs,b)),rms_delta_db=rms,faults=count("faults"),nonfinite=nonfinite,wet_samples=count("wet_samples"),seams=count("seams"),anchored_marks=count("anchored_marks"),envelope_grains=count("envelope_grains"),dips=dips))
 summary=dict(singers=len({x["singer"] for x in rows}),clips=len(rows),samples=sum(x["samples"] for x in rows),faults=sum(x["faults"] for x in rows),nonfinite=sum(x["nonfinite"] for x in rows),max_peak=max(x["peak"] for x in rows),max_abs_rms_delta_db=max(abs(x["rms_delta_db"]) for x in rows),seams=sum(x["seams"] for x in rows),severe_dips=sum(len(x["dips"]) for x in rows),wet_samples=sum(x["wet_samples"] for x in rows),envelope_grains=sum(x["envelope_grains"] for x in rows),missing_cells=missing)
-pathlib.Path(output).write_text(json.dumps(dict(dataset="VocalSet v1",source_md5="c44f60d34b8724b9a6f6d15e0a3158a9",selection="fixed lexicographic long-tone per singer/technique",summary=summary,per_clip=rows),indent=2)+"\n")
+pathlib.Path(output).write_text(json.dumps(dict(dataset="VocalSet v1",source_md5="c44f60d34b8724b9a6f6d15e0a3158a9",selection="fixed lexicographic straight long-tone / vibrato scale / breathy scale per singer",summary=summary,per_clip=rows),indent=2)+"\n")
 print("m7_professional_vocal="+json.dumps(summary))
