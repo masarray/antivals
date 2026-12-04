@@ -5,7 +5,7 @@
 #include <cmath>
 namespace antivals::ui {
 // Only actual actionable controls. Voice and Mode are read-only fields.
-inline constexpr std::array<Rect,17> actionRects{source,preset,undoButton,redoButton,aButton,copyButton,bButton,openPresetButton,savePresetButton,bypass,key,scale,reference,advanced,{22,504,284,30},{1018,540,45,24},{0,0,0,0}};
+inline constexpr std::array<Rect,16> actionRects{source,preset,undoButton,redoButton,aButton,copyButton,bButton,openPresetButton,savePresetButton,bypass,key,scale,reference,advanced,{22,504,284,30},{1018,540,45,24}};
 inline int actionAt(double x,double y) noexcept {
     for(unsigned i=0;i<actionRects.size();++i)if(actionRects[i].contains(x,y))return int(i);
     return -1;

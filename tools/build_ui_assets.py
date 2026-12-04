@@ -47,6 +47,19 @@ setup=find(root,"musical-setup")
 remove(setup,lambda c:c.tag==tag("text") and c.get("y")=="106")
 remove(setup,lambda c:c.get("id") in ("setup-chevron-0","setup-chevron-3"))
 text(setup,33,106,"Auto · 70–1000 Hz",13,"#aaa3b7")
+# Recess read-only status fields; raised, lit faces for real actions.
+control=node(defs,"linearGradient",id="aurora-control",x1="0",y1="0",x2="0",y2="1")
+node(control,"stop",offset="0",stop_color="#373240")
+node(control,"stop",offset=".45",stop_color="#292632")
+node(control,"stop",offset="1",stop_color="#1c1924")
+for g in (header,setup):
+    for r in g:
+        if r.tag!=tag("rect"):continue
+        x=float(r.get("x","0"))
+        if x in (260,363,978,243,364,726,879):
+            r.set("fill","url(#aurora-control)");r.set("stroke","#5b5069")
+        elif x in (22,526):r.set("fill","#191823")
+
 # Compile the approved vector paths, preserving the actual stroke styles.
 ribbon=[]
 wave_group=next(c for c in find(source,"pitch-spectrum") if c.tag==tag("g"))
@@ -113,10 +126,10 @@ with (target/"ui_ticks.hpp").open("w",encoding="utf-8") as out:
         out.write(f"inline constexpr Tick {name}Ticks[]={{\n")
         for row in values:out.write("{"+",".join(f"{v:.4f}f" for v in row)+"},\n")
         out.write("};\n")
-    out.write("struct StaticCaption{const wchar_t* text;float x,y,size;unsigned rgb;bool center,bold;};\\ninline constexpr StaticCaption staticCaptions[]={\\n")
+    out.write("struct StaticCaption{const wchar_t* text;float x,y,size;unsigned rgb;bool center,bold;};\ninline constexpr StaticCaption staticCaptions[]={\n")
     for value,x,y,size,rgb,center,bold in labels:
-        out.write("{L"+json.dumps(value,ensure_ascii=True)+f",{x:.3f}f,{y:.3f}f,{size:.3f}f,0x{rgb:06x}u,"+str(center).lower()+","+str(bold).lower()+"},\\n")
-    out.write("};\\n")
+        out.write("{L"+json.dumps(value,ensure_ascii=True)+f",{x:.3f}f,{y:.3f}f,{size:.3f}f,0x{rgb:06x}u,"+str(center).lower()+","+str(bold).lower()+"},\n")
+    out.write("};\n")
     out.write("struct RibbonVertex{float x,y;};\nstruct RibbonCurve{float width,opacity;RibbonVertex points[161];};\ninline constexpr RibbonCurve masterRibbon[]={\n")
     for width,opacity,pts in ribbon:
         out.write("{"+f"{width:.4f}f,{opacity:.6f}f"+",{"+",".join("{"+f"{x:.2f}f,{y:.2f}f"+"}" for x,y in pts)+"}},\n")

@@ -26,7 +26,7 @@ inline void actionOverlay(Gdiplus::Graphics& g,Rect r,const UiMotion& m,int radi
     const float hover=m.hover[id],press=m.press[id];const bool open=m.open==id;
     if(hover<=0&&press<=0&&!open)return;
     GraphicsPath p;roundedPath(p,r,radius);
-    SolidBrush tint(Color(BYTE(16*hover+15*press+(open?18:0)),press>hover?0:185,press>hover?0:159,press>hover?0:242));g.FillPath(&tint,&p);
+    SolidBrush tint(Color(BYTE(16*hover+15*press+(open?18:0)),BYTE(press>hover?0:185),BYTE(press>hover?0:159),BYTE(press>hover?0:242)));g.FillPath(&tint,&p);
     Pen edge(Color(BYTE(std::min(255.f,130*hover+90*press+(open?190:0))),183,159,238),1.f);g.DrawPath(&edge,&p);
 }
 }
