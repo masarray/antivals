@@ -104,6 +104,16 @@ int main(){
     seen=0;check(sessionA.receive(1,seen,member)&&member.get(ParameterId::Speed)==42&&member.get(ParameterId::Amount)==55);
     edit=stale;edit.set(ParameterId::Bypass,1);check(sessionA.publishEdit(1,stale,edit)==3);
     std::cout<<"session group scope, revisions, local bypass/routing PASS\n";
+    UiMotion motionUi;check(actionAt(35,102)==-1&&actionAt(550,102)==-1&&actionAt(280,30)==0);
+    for(int i=0;i<20;++i)motionUi.advance(64,0,-1,-1,.016f);
+    check(motionUi.shownNote==64&&motionUi.opacity==1&&motionUi.hover[0]==1);
+    motionUi.advance(-1,-1,0,0,.016f);check(motionUi.shownNote==64&&motionUi.opacity==1&&motionUi.press[0]>0&&motionUi.open==0);
+    motionUi.advance(64,-1,-1,-1,.016f);check(motionUi.shownNote==64&&motionUi.opacity==1);
+    for(int i=0;i<20;++i)motionUi.advance(65,-1,-1,-1,.016f);
+    check(motionUi.shownNote==65&&motionUi.opacity==1&&motionUi.hover[0]==0);
+    for(int i=0;i<25;++i)motionUi.advance(-1,-1,-1,-1,.016f);
+    check(motionUi.shownNote==-1&&motionUi.opacity==0);
+    std::cout<<"UI note dissolve, short-dropout immunity, hover and press states PASS\n";
     Config defaults;check(std::wstring_view(presetName(defaults))==L"Natural Vocal");
     EditorState a,b;check(same(a,b));b.serial=123;check(same(a,b));b.energyHistory.append(bOrb);check(!same(a,b));b.energyHistory={};check(same(a,b));b.config.set(ParameterId::Amount,90);check(!same(a,b));
     std::cout<<"VM normalization, telemetry, geometry and scale masks PASS\n";

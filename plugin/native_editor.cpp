@@ -1,5 +1,6 @@
 #include "native_editor.hpp"
 #include "ui_surface.hpp"
+#include "ui_chrome.hpp"
 #include <windowsx.h>
 #include <cstring>
 #include <cwchar>
@@ -47,7 +48,7 @@ private:
     std::vector<std::filesystem::path> userPresets_;
     std::vector<PopupItem> popup_;Rect popupRect_{};int popupKind_{-1},popupHover_{-1},popupRows_{};
     const wchar_t* groupNotice_{};ULONGLONG groupNoticeUntil_{};
-    int hoverControl_{-1};
+    int hoverControl_{-1},pressedControl_{-1},popupAnchor_{-1};ULONGLONG pressUntil_{};
     Config dragBefore_{};ParameterId numericId_{};std::string numeric_;bool numericReplace_{},numericError_{};
     const wchar_t* tip_{};ULONGLONG tipSince_{};double tipX_{},tipY_{};
     std::uint64_t lastLive_{};unsigned lastOrbSerial_{};bool haveOrbSerial_{};ULONGLONG lastPoll_{},lastTick_{};OrbLevels orbTarget_{};
@@ -61,6 +62,7 @@ private:
         if(hwnd_){finishDrag();KillTimer(hwnd_,1);DestroyWindow(hwnd_);hwnd_=nullptr;}
         if(registered_){UnregisterClassW(className_,module_);registered_=false;}
         buffer_.reset();popup_.clear();popupKind_=-1;popupHover_=-1;numericId_={};numeric_.clear();tip_=nullptr;
+        hoverControl_=pressedControl_=popupAnchor_=-1;pressUntil_=0;
     }
     void refresh(bool force=false){
         EditorState next=state_;
@@ -97,6 +99,8 @@ private:
             next.ribbonCents=ease(next.ribbonCents,next.fresh?float(next.renderedCents):0.f);
             next.ribbonWet=ease(next.ribbonWet,next.fresh?float(next.wet)/100.f:0.f);
             next.ribbonMotion.advance(next.orb,next.ribbonCents,next.ribbonWet,dt);
+            const int note=next.fresh&&next.telemetry.note>=0&&next.telemetry.note<=127?next.telemetry.note:-1;
+            next.motion.advance(note,hoverControl_,now<pressUntil_?pressedControl_:-1,popupAnchor_,dt);
         }
         const bool changed=force||!same(next,state_);state_=next;if(changed&&hwnd_)InvalidateRect(hwnd_,nullptr,FALSE);
     }
@@ -267,13 +271,11 @@ private:
     void paintWorkflow(Gdiplus::Graphics& g){
         using namespace Gdiplus;
         const auto& w=workflow();
-        Font font(L"Segoe UI",12,FontStyleRegular,UnitPixel);
+        Font font(L"Segoe UI Semibold",12,FontStyleRegular,UnitPixel);
         StringFormat fmt;fmt.SetAlignment(StringAlignmentCenter);fmt.SetLineAlignment(StringAlignmentCenter);
         const auto button=[&](antivals::ui::Rect r,const wchar_t* text,bool selected,bool enabled){
-            SolidBrush bg(selected?Color(255,76,58,105):Color(255,36,33,44));
-            SolidBrush fg(enabled?Color(255,235,227,245):Color(255,105,98,117));
-            Pen edge(Color(255,65,59,77),1);
-            g.FillRectangle(&bg,r.x,r.y+3,r.w,r.h-6);g.DrawRectangle(&edge,r.x,r.y+3,r.w,r.h-6);
+            SolidBrush fg(enabled?Color(255,240,234,249):Color(255,119,112,130));
+            chromeFace(g,r,state_.motion,selected,enabled,6);
             g.DrawString(text,-1,&font,RectF(float(r.x),float(r.y),float(r.w),float(r.h)),&fmt,&fg);
         };
         button(undoButton,L"\u21B6",false,w.canUndo());button(redoButton,L"\u21B7",false,w.canRedo());
@@ -301,10 +303,10 @@ private:
     std::pair<double,double> logical(int x,int y)const{
         RECT rc{};GetClientRect(hwnd_,&rc);return {double(x)*width/std::max(1L,rc.right),double(y)*height/std::max(1L,rc.bottom)};
     }
-    void dismiss(){popupKind_=-1;popupHover_=-1;popup_.clear();InvalidateRect(hwnd_,nullptr,FALSE);}
+    void dismiss(){popupKind_=-1;popupHover_=-1;popupAnchor_=-1;popup_.clear();InvalidateRect(hwnd_,nullptr,FALSE);}
     void menu(int type,Rect anchor){
         if(popupKind_==type){dismiss();return;}
-        popup_.clear();popupKind_=type;popupHover_=-1;
+        popup_.clear();popupKind_=type;popupHover_=-1;popupAnchor_=actionIndex(anchor);
         const wchar_t* notes[]={L"C",L"C#",L"D",L"D#",L"E",L"F",L"F#",L"G",L"G#",L"A",L"A#",L"B"};
         if(type==0){const wchar_t* names[]={L"Manual",L"Listen",L"Follow Music",L"MIDI Targets"};for(int i=0;i<4;++i)popup_.push_back({names[i],i});}
         if(type==1){popup_.push_back({L"Chromatic",4095});for(int m=0;m<2;++m)for(int i=0;i<12;++i)popup_.push_back({std::wstring(notes[i])+(m?L" Minor":L" Major"),scaleMask(i,m!=0)});}
@@ -363,12 +365,13 @@ private:
         if(popupKind_<0)return;
         using namespace Gdiplus;
         const auto r=popupRect_;SolidBrush shadow(Color(115,0,0,0)),bg(Color(255,35,31,44)),active(Color(255,82,65,111)),hover(Color(255,57,49,74)),ink(Color(255,232,226,241)),muted(Color(255,178,164,205));Pen edge(Color(255,102,87,126),1);
-        g.FillRectangle(&shadow,r.x+4,r.y+5,r.w,r.h);g.FillRectangle(&bg,r.x,r.y,r.w,r.h);g.DrawRectangle(&edge,r.x,r.y,r.w,r.h);
-        Font font(L"Segoe UI",13,FontStyleRegular,UnitPixel);StringFormat fmt;fmt.SetLineAlignment(StringAlignmentCenter);fmt.SetFormatFlags(StringFormatFlagsNoWrap);fmt.SetTrimming(StringTrimmingEllipsisCharacter);
+        GraphicsPath sh;roundedPath(sh,{r.x+3,r.y+5,r.w,r.h},9);g.FillPath(&shadow,&sh);
+        GraphicsPath body;roundedPath(body,r,9);LinearGradientBrush surface(PointF(float(r.x),float(r.y)),PointF(float(r.x),float(r.y+r.h)),Color(255,48,42,59),Color(255,25,23,34));g.FillPath(&surface,&body);g.DrawPath(&edge,&body);
+        Font font(L"Segoe UI Semibold",13,FontStyleRegular,UnitPixel);StringFormat fmt;fmt.SetLineAlignment(StringAlignmentCenter);fmt.SetFormatFlags(StringFormatFlagsNoWrap);fmt.SetTrimming(StringTrimmingEllipsisCharacter);
         const int w=popupKind_==1?r.w/2:r.w;
         for(int i=0;i<int(popup_.size());++i){
             const int x=r.x+(i/popupRows_)*w,y=r.y+4+(i%popupRows_)*24;
-            const bool sel=selected(i);if(sel||i==popupHover_)g.FillRectangle(sel?&active:&hover,x+4,y,w-8,24);
+            const bool sel=selected(i);if(sel||i==popupHover_){GraphicsPath item;roundedPath(item,{x+4,y+1,w-8,22},5);g.FillPath(sel?&active:&hover,&item);}
             g.DrawString(popup_[i].title.c_str(),-1,&font,RectF(float(x+12),float(y),float(w-30),24),&fmt,&ink);
             if(sel)g.DrawString(L"\u2713",-1,&font,RectF(float(x+w-23),float(y),18,24),&fmt,&muted);
         }
@@ -406,17 +409,18 @@ private:
                 }catch(...){FillRect(dc,&r,static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));}
             }EndPaint(window,&ps);return 0;}
         case WM_TIMER:self->refresh();return 0;
-        case WM_LBUTTONDOWN:self->click(GET_X_LPARAM(l),GET_Y_LPARAM(l));return 0;
+        case WM_SETCURSOR:if(LOWORD(l)==HTCLIENT&&self->hoverControl_>=0){SetCursor(LoadCursorW(nullptr,IDC_HAND));return TRUE;}break;
+        case WM_LBUTTONDOWN:{auto [x,y]=self->logical(GET_X_LPARAM(l),GET_Y_LPARAM(l));self->pressedControl_=actionAt(x,y);self->pressUntil_=GetTickCount64()+100;self->click(GET_X_LPARAM(l),GET_Y_LPARAM(l));InvalidateRect(window,nullptr,FALSE);return 0;}
         case WM_RBUTTONDOWN:{auto [x,y]=self->logical(GET_X_LPARAM(l),GET_Y_LPARAM(l));const int note=hitKey(x,y);if(note>=0){nativeAudition(self->controller,unsigned(60+note));return 0;}break;}
         case WM_LBUTTONDBLCLK:{auto [x,y]=self->logical(GET_X_LPARAM(l),GET_Y_LPARAM(l));const auto id=dialAt(x,y);if(static_cast<unsigned>(id)){self->beginNumeric(id);return 0;}if(reference.contains(x,y)){self->beginNumeric(ParameterId::Reference);return 0;}break;}
         case WM_CHAR:if(static_cast<unsigned>(self->numericId_)){self->numericChar(wchar_t(w));return 0;}break;
         case WM_KEYDOWN:if(w==VK_ESCAPE&&self->popupKind_>=0){self->dismiss();return 0;}if(static_cast<unsigned>(self->numericId_)){if(w==VK_ESCAPE)self->endNumeric(false);return 0;}if(GetKeyState(VK_CONTROL)&0x8000){if(w=='Z'||w=='Y'){self->historyAction(w=='Y');return 0;}}break;
-        case WM_KILLFOCUS:if(self->popupKind_>=0)self->dismiss();self->endNumeric(false);self->tip_=nullptr;break;
-        case WM_MOUSELEAVE:self->tip_=nullptr;InvalidateRect(window,nullptr,FALSE);return 0;
-        case WM_MOUSEMOVE:{auto [x,y]=self->logical(GET_X_LPARAM(l),GET_Y_LPARAM(l));const auto tip=self->tooltip(x,y);if(tip!=self->tip_){self->tip_=tip;self->tipSince_=GetTickCount64();self->tipX_=x;self->tipY_=y;}TRACKMOUSEEVENT track{sizeof(TRACKMOUSEEVENT),TME_LEAVE,window,0};TrackMouseEvent(&track);}if(self->popupKind_>=0){auto [x,y]=self->logical(GET_X_LPARAM(l),GET_Y_LPARAM(l));const int i=self->menuHit(x,y);if(i!=self->popupHover_){self->popupHover_=i;InvalidateRect(window,nullptr,FALSE);}return 0;}if(static_cast<unsigned>(self->drag_)){auto [x,y]=self->logical(GET_X_LPARAM(l),GET_Y_LPARAM(l));(void)x;self->edit(self->drag_,self->dragStart_+(self->dragY_-y)/((w&MK_SHIFT)?1000.:200.),false);}return 0;
+        case WM_KILLFOCUS:self->hoverControl_=self->pressedControl_=-1;self->pressUntil_=0;if(self->popupKind_>=0)self->dismiss();self->endNumeric(false);self->tip_=nullptr;break;
+        case WM_MOUSELEAVE:self->tip_=nullptr;self->hoverControl_=-1;InvalidateRect(window,nullptr,FALSE);return 0;
+        case WM_MOUSEMOVE:{auto [x,y]=self->logical(GET_X_LPARAM(l),GET_Y_LPARAM(l));self->hoverControl_=self->popupKind_<0?actionAt(x,y):-1;const auto tip=self->tooltip(x,y);if(tip!=self->tip_){self->tip_=tip;self->tipSince_=GetTickCount64();self->tipX_=x;self->tipY_=y;}TRACKMOUSEEVENT track{sizeof(TRACKMOUSEEVENT),TME_LEAVE,window,0};TrackMouseEvent(&track);}if(self->popupKind_>=0){auto [x,y]=self->logical(GET_X_LPARAM(l),GET_Y_LPARAM(l));const int i=self->menuHit(x,y);if(i!=self->popupHover_){self->popupHover_=i;InvalidateRect(window,nullptr,FALSE);}return 0;}if(static_cast<unsigned>(self->drag_)){auto [x,y]=self->logical(GET_X_LPARAM(l),GET_Y_LPARAM(l));(void)x;self->edit(self->drag_,self->dragStart_+(self->dragY_-y)/((w&MK_SHIFT)?1000.:200.),false);}return 0;
         case WM_MOUSEWHEEL:{POINT p{GET_X_LPARAM(l),GET_Y_LPARAM(l)};ScreenToClient(window,&p);auto [x,y]=self->logical(p.x,p.y);const auto id=dialAt(x,y);if(static_cast<unsigned>(id)){const double delta=double(GET_WHEEL_DELTA_WPARAM(w))/WHEEL_DELTA;self->edit(id,normalize(id,self->state_.config.get(id)+delta),true);return 0;}if(reference.contains(x,y)){self->edit(ParameterId::Reference,normalize(ParameterId::Reference,self->state_.config.get(ParameterId::Reference)+(GET_WHEEL_DELTA_WPARAM(w)>0?1:-1)),true);return 0;}break;}
         case WM_LBUTTONUP:self->finishDrag();if(GetCapture()==window)ReleaseCapture();return 0;
-        case WM_CAPTURECHANGED:self->finishDrag();return 0;
+        case WM_CAPTURECHANGED:self->finishDrag();self->pressedControl_=-1;self->pressUntil_=0;return 0;
         case WM_NCDESTROY:self->finishDrag();SetWindowLongPtrW(window,GWLP_USERDATA,0);self->hwnd_=nullptr;break;
         default:break;
         }return DefWindowProcW(window,msg,w,l);

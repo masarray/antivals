@@ -30,7 +30,11 @@ int main(){
         state.energyHistory.push(unsigned(std::lround(15*a)),unsigned(std::lround(15*b)));
     }
     for(int i=0;i<60;++i)state.ribbonMotion.advance(state.orb,state.ribbonCents,state.ribbonWet,trailStep);
+    for(int i=0;i<25;++i)state.motion.advance(64,-1,-1,-1,.016f);
     if(!render(L"ui-active.png",1)||!render(L"ui-active-200.png",2))return 1;
+    for(int i=0;i<12;++i)state.motion.advance(64,0,-1,0,.016f);
+    if(!render(L"ui-control-open.png",1))return 1;
+    for(int i=0;i<12;++i)state.motion.advance(64,-1,-1,-1,.016f);
     // Cache-warm active animation measurement, not PNG compression time.
     Gdiplus::Bitmap bench(width,height,PixelFormat32bppPARGB);
     std::array<double,120> ms{};
@@ -51,6 +55,7 @@ int main(){
     }
     for(unsigned i=0;i<trailCount+2;++i)state.ribbonMotion.advance(OrbLevels{},0,0,trailStep);
     state.orb={};state.energyHistory={};state.ribbonCents=state.ribbonWet=0;state.fresh=false;state.config.set(antivals::ParameterId::Bypass,1);
+    for(int i=0;i<25;++i)state.motion.advance(-1,-1,-1,-1,.016f);
     if(!render(L"ui-bypass.png",1))return 1;
     std::cout<<"native renderer snapshots written (offscreen, not host integration)\n";
 }

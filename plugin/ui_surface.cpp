@@ -1,5 +1,6 @@
 #include "ui_surface.hpp"
 #include "ui_ticks.hpp"
+#include "ui_chrome.hpp"
 #include "../model/audition_profile.hpp"
 #include <cwchar>
 #include <numbers>
@@ -9,8 +10,8 @@ namespace {
 const Color whiteInk(255,232,226,241),muted(255,184,174,201),accent(255,168,235,226);
 const wchar_t* notes[]={L"C",L"C\u266f",L"D",L"D\u266f",L"E",L"F",L"F\u266f",L"G",L"G\u266f",L"A",L"A\u266f",L"B"};
 const wchar_t* sources[]={L"Manual",L"Listen",L"Music",L"MIDI"};
-void label(Graphics& g,const wchar_t* s,float x,float y,float w,float h,float size,Color color,bool center=true){
-    Font f(L"Segoe UI",size,FontStyleRegular,UnitPixel);
+void label(Graphics& g,const wchar_t* s,float x,float y,float w,float h,float size,Color color,bool center=true,bool bold=false){
+    Font f(bold?L"Segoe UI":L"Segoe UI Semibold",size,bold?FontStyleBold:FontStyleRegular,UnitPixel);
     SolidBrush b(color);StringFormat fmt;
     fmt.SetAlignment(center?StringAlignmentCenter:StringAlignmentNear);
     fmt.SetLineAlignment(StringAlignmentCenter);fmt.SetFormatFlags(StringFormatFlagsNoWrap);
@@ -93,6 +94,12 @@ void Surface::paintStatic(Graphics& g,const EditorState& s)const{
     g.SetInterpolationMode(InterpolationModeHighQualityBilinear);g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
     auto& a=*atlas_;const auto& c=s.config;
     crop(g,a,{0,0,width,height},0,0,width,height);
+    // All fixed captions are vector text at actual device scale.
+    for(const auto& t:staticCaptions){
+        const Color ink(255,BYTE(t.rgb>>16),BYTE(t.rgb>>8),BYTE(t.rgb));
+        const float span=t.center?240.f:std::min(260.f,float(width)-t.x);
+        label(g,t.text,t.center?t.x-span*.5f:t.x-2.f,t.y-t.size*1.03f,span,t.size*1.24f,t.size,ink,t.center,t.bold);
+    }
     const auto src=std::clamp(int(c.get(ParameterId::Source)),0,3);
     label(g,sources[src],270,14,61,33,13,whiteInk,false);
     label(g,presetName(c),373,14,197,33,13,whiteInk);
@@ -169,7 +176,8 @@ void Surface::paint(Graphics& g,const EditorState& s)const{
         const auto text=std::wstring(L"Effective ~")+std::to_wstring(s.effectiveSpeedMs)+L" ms";
         label(g,text.c_str(),39,391,200,23,11,accent);
     }
-    const int noteDetected=s.fresh&&s.telemetry.note>=0&&s.telemetry.note<=127?s.telemetry.note:-1;
+    for(const auto r:{source,preset,bypass,key,scale,reference,advanced,stabilizer,resetMask})
+        actionOverlay(g,r,s.motion,(r.x==bypass.x||r.x==preset.x)?14:7);
     // One circular radial waveform and its previous poses. Fixed gradient
     // coordinates keep the palette steady while the shape flexes.
     for(int age=int(trailCount)-1;age>=0;--age){
@@ -188,24 +196,19 @@ void Surface::paint(Graphics& g,const EditorState& s)const{
         Matrix transform(288.f*ringAspect,0.f,0.f,288.f,ringX-144.f*ringAspect,ringY-144.f);
         gradient.SetTransform(&transform);
         if(age==0){
-            Pen halo(Color(BYTE(12+12*pose.activity),104,128,240),12.f);g.DrawLines(&halo,points.data(),int(points.size()));
-            Pen glow(Color(BYTE(30+25*pose.activity),149,164,255),5.f);g.DrawLines(&glow,points.data(),int(points.size()));
+            Pen halo(Color(BYTE(17+13*pose.activity),111,132,248),15.f);g.DrawLines(&halo,points.data(),int(points.size()));
+            Pen glow(Color(BYTE(35+24*pose.activity),157,173,255),6.f);g.DrawLines(&glow,points.data(),int(points.size()));
             Pen inner(Color(BYTE(45+25*pose.activity),194,204,255),2.7f);g.DrawLines(&inner,points.data(),int(points.size()));
         }
         Pen line(&gradient,ringStroke(unsigned(age)));g.DrawLines(&line,points.data(),int(points.size()));
     }
-    if(noteDetected>=0){
-        const auto note=std::wstring(notes[noteDetected%12])+std::to_wstring(noteDetected/12-1);
-        label(g,note.c_str(),272,240,500,80,65,whiteInk);
-        const int value=s.detailed?s.renderedCents:s.telemetry.commandCents;
-        auto cents=(value<0?std::wstring(L"\u2212"):value>0?std::wstring(L"+"):std::wstring())+std::to_wstring(std::abs(value))+L" cents";
-        label(g,cents.c_str(),272,316,500,31,18,Color(255,213,188,255));
-        const auto status=isBypassed?std::wstring(L"BYPASSED"):s.detailed&&s.wet>0?std::wstring(L"CORRECTING"):std::wstring(L"DETECTED");
-        label(g,status.c_str(),272,346,500,18,10,accent);
-    }else{
-        label(g,L"\u2014",272,240,500,80,65,whiteInk);
-        label(g,s.fresh?L"No voiced input":L"Waiting for host pitch data",272,316,500,31,18,Color(255,213,188,255));
-        label(g,isBypassed?L"BYPASSED":s.fresh?L"LISTENING":L"NO TELEMETRY",272,346,500,18,10,muted);
+    // Note display has its own visual timeline; raw telemetry and DSP
+    // state remain untouched. Silent input fades to a clean empty center.
+    if(s.motion.shownNote>=0&&s.motion.opacity>0){
+        const int n=s.motion.shownNote;
+        const auto note=std::wstring(notes[n%12])+std::to_wstring(n/12-1);
+        label(g,note.c_str(),ringX-250,ringY-51,500,102,76,
+              Color(BYTE(std::lround(255*s.motion.opacity)),247,244,255),true,true);
     }
     if(src==1||src==2){
         std::wstring status;

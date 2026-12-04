@@ -72,7 +72,7 @@ struct RibbonPose {
 };
 inline constexpr unsigned trailCount=25;
 inline constexpr float trailStep=1.f/60.f;
-inline constexpr float ringX=522.f,ringY=292.f,ringRadius=110.f,ringAspect=1.55f;
+inline constexpr float ringX=540.f,ringY=292.f,ringRadius=110.f,ringAspect=1.55f;
 struct RibbonMotion {
     std::array<RibbonPose,trailCount> poses{};
     unsigned head{};
