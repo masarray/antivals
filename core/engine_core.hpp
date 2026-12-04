@@ -33,6 +33,7 @@ public:
     [[nodiscard]] std::uint64_t anchoredMarks()const noexcept{return renderer_.anchoredMarks();}
     [[nodiscard]] std::uint64_t plannedReleases()const noexcept{return renderer_.plannedReleases();}
     [[nodiscard]] std::uint64_t envelopeGrains()const noexcept{return renderer_.envelopeGrains();}
+    [[nodiscard]] std::uint64_t envelopeReuses()const noexcept{return renderer_.envelopeReuses();}
     [[nodiscard]] unsigned lastSeamReason()const noexcept{return renderer_.lastSeamReason();}
     [[nodiscard]] std::uint64_t tailReleases()const noexcept{return renderer_.tailReleases();}
     [[nodiscard]] const std::array<std::uint64_t,3>& seamReasons()const noexcept{return renderer_.seamReasons();}

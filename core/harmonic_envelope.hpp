@@ -18,24 +18,14 @@ public:
     template<class Read> bool build(double source,double period,double ratio,Read&& read,Table& table)const noexcept {
         if(period<120||std::abs(ratio-1)<.025)return false;
         std::array<std::complex<double>,size> x{};
-        double aa=0,bb=0,ab=0;
+        std::array<double,size> original{};
+        double aa=0,bb=0,ab=0,sourcePeak=0;
         for(unsigned i=0;i<size;++i){
             const double p=source-period+period*i/size;double a=0,b=0;
             if(!read(p,a)||!read(p-period,b))return false;
-            x[i]=a;aa+=a*a;bb+=b*b;ab+=a*b;
+            x[i]=a;original[i]=a;sourcePeak=std::max(sourcePeak,std::abs(a));aa+=a*a;bb+=b*b;ab+=a*b;
         }
         if(aa<1e-14||bb<1e-14||ab<.975*std::sqrt(aa*bb)||aa/bb<.67||aa/bb>1.5)return false;
-        // Interleaved original PCM checks the cycle model against samples
-        // not used by its FFT. Reject aliased or non-bandlimited cycles,
-        // instead of silently removing breath/sibilant residual energy.
-        double residual=0,midEnergy=0;
-        for(unsigned i=0;i<size;++i){
-            double actual=0;
-            if(!read(source-period+period*(i+.5)/size,actual))return false;
-            const double predicted=.5*(x[i].real()+x[(i+1)&(size-1)].real());
-            residual+=(actual-predicted)*(actual-predicted);midEnergy+=actual*actual;
-        }
-        if(midEnergy<1e-14||residual>.025*midEnergy)return false;
         fft(x,false);
         std::array<double,size/2+1> magnitude{},logmag{};
         double peak=0,total=0,top=0;
@@ -47,9 +37,22 @@ public:
             logmag[k]=std::log(std::max(magnitude[k],peak*1e-5));
         }
         if(dense<5)return false;
+        // Interleaved original PCM checks the cycle model against samples
+        // not used by its FFT. Reject aliased or non-bandlimited cycles,
+        // instead of silently removing breath/sibilant residual energy.
+        double residual=0,midEnergy=0;
+        for(unsigned i=0;i<size;++i){
+            double actual=0;
+            if(!read(source-period+period*(i+.5)/size,actual))return false;
+            const double predicted=.5*(original[i]+original[(i+1)&(size-1)]);
+            residual+=(actual-predicted)*(actual-predicted);midEnergy+=actual*actual;
+        }
+        if(midEnergy<1e-14||residual>.025*midEnergy)return false;
+
         // Re-sample the measured smooth log-amplitude envelope on the
         // shifted harmonic grid. Keep the source harmonic phase. A bounded
         // gain avoids boosting nulls; never manufacture a missing harmonic.
+        const double densityGain=std::min(ratio,std::sqrt(ratio));
         for(unsigned k=1;k<size/2;++k){
             const double q=k*ratio;
             double gain=1;
@@ -65,18 +68,18 @@ public:
             // not normalization or dynamic gain control.
             // Use the conservative lower of constant pulse-area and
             // constant spectral-power-density laws. Independent of level.
-            x[k]*=gain*std::min(ratio,std::sqrt(ratio));x[size-k]=std::conj(x[k]);
+            x[k]*=gain*densityGain;x[size-k]=std::conj(x[k]);
         }
         x[size/2]=0;
         fft(x,true);
         // Reject large excursions rather than limiting/normalizing output.
-        double sourcePeak=0,outPeak=0;
-        // Full-rate peak of the actual completed source cycle, not merely
-        // the 128 grid samples. Bounded by the supported F0 range.
-        for(double p=std::ceil(source-period);p<=source;++p){
+        double outPeak=0;
+        for(const auto& v:x)outPeak=std::max(outPeak,std::abs(v.real()));
+        // A sampled source peak is already a safe lower bound. Only scan
+        // full-rate history if the inexpensive proof is insufficient.
+        if(outPeak>sourcePeak)for(double p=std::ceil(source-period);p<=source;++p){
             double a=0;if(!read(p,a))return false;sourcePeak=std::max(sourcePeak,std::abs(a));
         }
-        for(const auto& v:x)outPeak=std::max(outPeak,std::abs(v.real()));
         // Reject an envelope model whose reconstructed cycle peak is
         // incompatible with the source. No peak clipping or AGC.
         if(outPeak>sourcePeak)return false;

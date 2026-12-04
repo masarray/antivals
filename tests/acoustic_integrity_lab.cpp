@@ -18,7 +18,7 @@ static double amplitude(const std::vector<float>& x,int rate,int start,int count
 int main(){
     // Synthetic source-filter vowel: fixed spectral peaks, variable F0.
     // Harmonic sampling limits formant resolution to one output harmonic.
-    double maxFormantError=0,maxLocalDip=0,maxEnvelopeRelativeError=0;std::uint64_t refinements=0,marks=0,envelopeGrains=0;
+    double maxFormantError=0,maxLocalDip=0,maxEnvelopeRelativeError=0;std::uint64_t refinements=0,marks=0,envelopeGrains=0,reuses=0;
     for(int rate:{44100,48000,96000})for(double f0:{110.,180.})for(double ratio:{.94,1.12}){
         RealtimeRenderer r;check(r.prepare(rate,8,true),"Live8 prepare");
         std::vector<float> x(rate),y(rate);double phase=0;
@@ -59,11 +59,11 @@ int main(){
             maxLocalDip=std::max(maxLocalDip,10*std::log10(a/std::max(b,1e-30)));
         }
         check(r.faults()==0&&r.mix()>.95,"vowel coverage/bounds");
-        refinements+=r.phaseRefinements();marks+=r.anchoredMarks();envelopeGrains+=r.envelopeGrains();
+        refinements+=r.phaseRefinements();marks+=r.anchoredMarks();envelopeGrains+=r.envelopeGrains();reuses+=r.envelopeReuses();
     }
-    std::cout<<"vowel_cases=12 max_spectral_peak_error_hz="<<maxFormantError<<" max_local_dip_db="<<maxLocalDip<<" phase_refinements="<<refinements<<" anchored_marks="<<marks<<" envelope_grains="<<envelopeGrains<<" max_envelope_relative_error="<<maxEnvelopeRelativeError<<'\n';
+    std::cout<<"vowel_cases=12 max_spectral_peak_error_hz="<<maxFormantError<<" max_local_dip_db="<<maxLocalDip<<" phase_refinements="<<refinements<<" anchored_marks="<<marks<<" envelope_grains="<<envelopeGrains<<" model_reuses="<<reuses<<" max_envelope_relative_error="<<maxEnvelopeRelativeError<<'\n';
     check(maxLocalDip<3,"steady vowel local level");
-    check(marks>0&&envelopeGrains>0,"measured marks and envelope activation");
+    check(marks>0&&envelopeGrains>0&&reuses>envelopeGrains/2,"measured marks, envelope activation and bounded reuse");
     check(maxEnvelopeRelativeError<=.05,"explicit 5 percent spectral envelope fixture target");
     // The 5% goal remains an explicit qualification metric, not hidden by
     // coarse harmonic-bin resolution or relaxed regression admission.

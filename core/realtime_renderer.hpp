@@ -20,7 +20,7 @@ public:
     void reset() noexcept {
         samples_.fill(0);control_.fill(0);reference_.fill(0);clock_=0;epochCount_=0;phase_=0;generation_=0;
         lastVoiced_=false;active_=false;mix_=0;actualRatio_=1;left_={};right_={};faults_=0;bridgeCount_=0;historicalGrains_=0;bridgeRemaining_=0;bridgeStart_=lastOutput_=previousOutput_=0;bridgeSlope_=bridgePeak_=0;hadWet_=false;
-        smoothRatio_=1;generationStart_=0;refinements_=0;anchoredMarks_=plannedReleases_=envelopeGrains_=0;
+        smoothRatio_=1;generationStart_=0;refinements_=0;anchoredMarks_=plannedReleases_=envelopeGrains_=envelopeReuses_=0;
         seamReasons_.fill(0);lastSeamReason_=0;
         lastMark_=-1;releaseGeneration_=0;releaseDeadline_=0;
         tailRemaining_=tailLength_=0;tailReleases_=0;wetRequested_=false;
@@ -36,6 +36,7 @@ public:
     [[nodiscard]] double lastMeasuredMark()const noexcept{return lastMark_;}
     [[nodiscard]] std::uint64_t plannedReleases()const noexcept{return plannedReleases_;}
     [[nodiscard]] std::uint64_t envelopeGrains()const noexcept{return envelopeGrains_;}
+    [[nodiscard]] std::uint64_t envelopeReuses()const noexcept{return envelopeReuses_;}
     [[nodiscard]] unsigned lastSeamReason()const noexcept{return lastSeamReason_;}
     [[nodiscard]] std::uint64_t tailReleases()const noexcept{return tailReleases_;}
     [[nodiscard]] const std::array<std::uint64_t,3>& seamReasons()const noexcept{return seamReasons_;}
@@ -214,7 +215,8 @@ private:
     float emit(float sample) noexcept {previousOutput_=lastOutput_;return lastOutput_=sample;}
     struct Epoch {double source{},period{},ratio{1};std::uint64_t generation{};double measured{-1};};
     struct Grain {double center{},source{},period{},ratio{1};std::uint64_t generation{};
-        HarmonicEnvelope::Table table{};bool envelopeValid{};};
+        HarmonicEnvelope::Table table{};bool envelopeValid{};
+        double modelSource{},modelPeriod{},modelRatio{1};};
     static constexpr unsigned capacity=8192,mask=capacity-1,epochCapacity=128;
     void addEpoch(double pos,double period,double ratio,double measured)noexcept{
         epochs_[epochCount_&(epochCapacity-1)]={pos,period,ratio,generation_,measured};++epochCount_;
@@ -246,12 +248,37 @@ private:
             if(measured>=0&&measured-2*g.period>=double(generationStart_)&&
                measured<=g.center+double(delay_)-2&&measured+outputStart-g.center>=0&&
                g.period>=rate_/300&&g.period<=rate_/85){
-                g.envelopeValid=envelope_.build(measured,g.period,g.ratio,[&](double p,double& v){return read(p,now,v);},g.table);
+                if(previous&&previous->envelopeValid&&previous->generation==generation&&
+                   reusableEnvelope(*previous,measured,g.period,g.ratio,now)){
+                    g.table=previous->table;g.envelopeValid=true;
+                    g.modelSource=previous->modelSource;g.modelPeriod=previous->modelPeriod;g.modelRatio=previous->modelRatio;
+                    ++envelopeReuses_;
+                }else{
+                    g.envelopeValid=envelope_.build(measured,g.period,g.ratio,[&](double p,double& v){return read(p,now,v);},g.table);
+                    if(g.envelopeValid){g.modelSource=measured;g.modelPeriod=g.period;g.modelRatio=g.ratio;}
+                }
                 if(g.envelopeValid){g.source=measured;++envelopeGrains_;}
             }
             if(!g.envelopeValid&&desiredSimilarity(g,previous,outputStart,now))++refinements_;
         }
         return true;
+    }
+    // A cycle may reuse the table only if it still agrees with the
+    // ORIGINAL measured model cycle, not a chain of preceding copies.
+    // Bound model age by 20ms and compare real PCM, level and ratio.
+    bool reusableEnvelope(const Grain& old,double source,double period,double ratio,std::uint64_t now)const noexcept {
+        if(source<old.modelSource||source-old.modelSource>rate_*.020||
+           std::abs(period/old.modelPeriod-1)>.025||std::abs(ratio-old.modelRatio)>.002)return false;
+        if(source==old.modelSource&&period==old.modelPeriod&&ratio==old.modelRatio)return true;
+        double aa=0,bb=0,ab=0,diff=0;
+        for(unsigned j=0;j<24;++j){
+            const double u=(j+.5)/24;double a=0,b=0;
+            if(!read(old.modelSource-old.modelPeriod+u*old.modelPeriod,now,a)||
+               !read(source-period+u*period,now,b))return false;
+            aa+=a*a;bb+=b*b;ab+=a*b;diff+=(a-b)*(a-b);
+        }
+        return aa>1e-14&&bb>1e-14&&ab>=.995*std::sqrt(aa*bb)&&
+               bb>=.96*aa&&bb<=1.04*aa&&diff<=.012*aa;
     }
     // Bounded reference history at hostRate/4 (4096 host samples).
     // Compare a backward-only pre-roll at the overlap entry. The candidate
@@ -368,7 +395,7 @@ private:
     unsigned delay_{},bridgeLength_{},bridgeRemaining_{};bool ready_{},causalHistory_{},lastVoiced_{},active_{},hadWet_{};
     float bridgeStart_{},lastOutput_{},previousOutput_{};
     double bridgeSlope_{},bridgePeak_{},smoothRatio_{1},ratioAlpha_{};
-    std::uint64_t bridgeCount_{},historicalGrains_{},refinements_{},generationStart_{},anchoredMarks_{},plannedReleases_{},envelopeGrains_{},releaseGeneration_{},releaseDeadline_{};
+    std::uint64_t bridgeCount_{},historicalGrains_{},refinements_{},generationStart_{},anchoredMarks_{},plannedReleases_{},envelopeGrains_{},envelopeReuses_{},releaseGeneration_{},releaseDeadline_{};
     double lastMark_{-1};
     std::array<std::uint64_t,3> seamReasons_{};unsigned lastSeamReason_{};
     unsigned tailRemaining_{},tailLength_{};std::uint64_t tailReleases_{};bool wetRequested_{};
