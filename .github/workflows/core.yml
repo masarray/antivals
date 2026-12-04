@@ -71,7 +71,7 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         run: |
-          git worktree add --detach "$RUNNER_TEMP/antivals-m6b-base" 3bc05d52b40b90be5cb0d00a6f02eedf73af76e5
+          git worktree add --detach "$RUNNER_TEMP/antivals-m6b-base" 0279d3128779d105e86a1f5f76bdcdeae8c43d2c
           cmake -S "$RUNNER_TEMP/antivals-m6b-base" -B "$RUNNER_TEMP/antivals-m6b-base/build" -DCMAKE_BUILD_TYPE=Release
           cmake --build "$RUNNER_TEMP/antivals-m6b-base/build" --target render_pcm --parallel 2
           python3 tools/render_corpus.py "$RUNNER_TEMP/vocadito.zip" "$RUNNER_TEMP/antivals-m6b-base/build/render_pcm" m6b-render-report.json 8

@@ -50,15 +50,24 @@ def evaluate(delay):
             # source windows (-45dBFS) to avoid meaningless silence ratios.
             size = max(1, round(rate * .020))
             local = []
+            severe_locations = []
             for start in range(0, len(a)-size+1, size):
                 ea = sum((v/32768)**2 for v in a[start:start+size])
                 if ea/size < 10**(-45/10):
                     continue
                 eb = sum(v*v for v in b[start:start+size])
-                local.append(10*math.log10(max(eb, 1e-30)/ea))
+                db_local=10*math.log10(max(eb, 1e-30)/ea)
+                local.append(db_local)
+                if db_local < -6:
+                    severe_locations.append(dict(sample=start,time_s=start/rate,delta_db=db_local))
+            worst_windows = sorted(local)[:5]
             local.sort()
             tracks.append(dict(track=pathlib.PurePosixPath(n).name, samples=len(a), wet_samples=int(m[1]), renderer_faults=int(m[2]), peak=max(map(abs,b)), rms_delta_db=db,
                                bridged_seams=int(seam[1]) if seam else None, phase_refinements=int(seam[2]) if seam else None,
+                               severe_locations=severe_locations, worst_windows_db=worst_windows,
+                               anchored_marks=int(re.search(r"anchored_marks=(\d+)",r.stderr.decode())[1]) if "anchored_marks=" in r.stderr.decode() else None,
+                               planned_releases=int(re.search(r"planned_releases=(\d+)",r.stderr.decode())[1]) if "planned_releases=" in r.stderr.decode() else None,
+                               envelope_grains=int(re.search(r"envelope_grains=(\d+)",r.stderr.decode())[1]) if "envelope_grains=" in r.stderr.decode() else None,
                                local_windows=len(local), local_dips_below_minus_6db=sum(v < -6 for v in local),
                                local_p01_db=local[int(.01*(len(local)-1))] if local else None))
     summary = dict(delay_ms=float(delay), tracks=len(tracks), samples=sum(t["samples"] for t in tracks), wet_samples=sum(t["wet_samples"] for t in tracks), renderer_faults=sum(t["renderer_faults"] for t in tracks), max_peak=max(t["peak"] for t in tracks), max_abs_rms_delta_db=max(abs(t["rms_delta_db"]) for t in tracks if t["rms_delta_db"] is not None))
@@ -66,6 +75,9 @@ def evaluate(delay):
                    phase_refinements=sum(t["phase_refinements"] or 0 for t in tracks) if all(t["phase_refinements"] is not None for t in tracks) else None,
                    local_windows=sum(t["local_windows"] for t in tracks),
                    local_dips_below_minus_6db=sum(t["local_dips_below_minus_6db"] for t in tracks))
+    for key in ("anchored_marks","planned_releases","envelope_grains"):
+        summary[key]=sum(t[key] for t in tracks) if all(t[key] is not None for t in tracks) else None
+    summary["severe_locations"]=[dict(track=t["track"],**loc) for t in tracks for loc in t["severe_locations"]]
     return dict(summary=summary, per_track=tracks)
 
 result = evaluate(delay)

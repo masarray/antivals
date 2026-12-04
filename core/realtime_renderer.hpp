@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include <numbers>
+#include "harmonic_envelope.hpp"
 namespace antivals {
 // Two-grain pitch-synchronous renderer. Predicted epochs with bounded
 // waveform-similarity refinement in causal mode; not measured GCIs.
@@ -14,12 +15,13 @@ public:
     bool prepare(double rate,double delayMs=32,bool causalHistory=false) noexcept {
         ready_=(rate==44100||rate==48000||rate==96000)&&std::isfinite(delayMs)&&delayMs>=5&&delayMs<=32;
         rate_=ready_?rate:0;delay_=ready_?static_cast<unsigned>(std::ceil(delayMs*.001*rate)):0;
-        causalHistory_=causalHistory;ratioAlpha_=ready_?-std::expm1(-1/(.001*rate_)):0;reset();return ready_;
+        causalHistory_=causalHistory;envelope_.prepare();ratioAlpha_=ready_?-std::expm1(-1/(.001*rate_)):0;reset();return ready_;
     }
     void reset() noexcept {
         samples_.fill(0);control_.fill(0);reference_.fill(0);clock_=0;epochCount_=0;phase_=0;generation_=0;
         lastVoiced_=false;active_=false;mix_=0;actualRatio_=1;left_={};right_={};faults_=0;bridgeCount_=0;historicalGrains_=0;bridgeRemaining_=0;bridgeStart_=lastOutput_=previousOutput_=0;bridgeSlope_=bridgePeak_=0;hadWet_=false;
-        smoothRatio_=1;generationStart_=0;refinements_=0;
+        smoothRatio_=1;generationStart_=0;refinements_=0;anchoredMarks_=plannedReleases_=envelopeGrains_=0;
+        lastMark_=-1;releaseGeneration_=0;releaseDeadline_=0;
     }
     [[nodiscard]] unsigned latency()const noexcept{return delay_;}
     [[nodiscard]] double mix()const noexcept{return mix_;}
@@ -28,6 +30,9 @@ public:
     [[nodiscard]] std::uint64_t bridgedSeams()const noexcept{return bridgeCount_;}
     [[nodiscard]] std::uint64_t historicalGrains()const noexcept{return historicalGrains_;}
     [[nodiscard]] std::uint64_t phaseRefinements()const noexcept{return refinements_;}
+    [[nodiscard]] std::uint64_t anchoredMarks()const noexcept{return anchoredMarks_;}
+    [[nodiscard]] std::uint64_t plannedReleases()const noexcept{return plannedReleases_;}
+    [[nodiscard]] std::uint64_t envelopeGrains()const noexcept{return envelopeGrains_;}
     float push(float input,double hz,double ratio,bool voiced,bool forceDry=false) noexcept {
         return pushLinked(input,input,hz,ratio,voiced,forceDry);
     }
@@ -51,10 +56,11 @@ public:
         // Keep epoch clock advancing at unity; disabled correction is a distinct control state.
         if(voiced){
             const double period=rate_/hz;
-            if(!lastVoiced_){++generation_;generationStart_=t;phase_=0;addEpoch(double(t),period,ratio);}
+            if(!lastVoiced_){++generation_;generationStart_=t;phase_=0;lastMark_=-1;addEpoch(double(t),period,ratio);}
             else {
                 phase_+=1/period;
-                if(phase_>=1){phase_-=1;addEpoch(double(t)-phase_*period,period,ratio);}
+                if(phase_>=1){phase_-=1;const double predicted=double(t)-phase_*period;
+                    addEpoch(causalHistory_?anchorMark(predicted,period,t):predicted,period,ratio);}
             }
         }
         lastVoiced_=voiced;
@@ -71,7 +77,10 @@ public:
         // A processor which has never rendered wet remains bit-exact delayed dry.
         if(bridgeRemaining_)return bridge(dry);
         // No wet data across a newly voiced generation. At seams use a 3ms ramp.
-        if(active_&&desired&&desired!=left_.generation)return fallback(dry);
+        if(active_&&desired&&desired!=left_.generation){
+            if(causalHistory_&&mix_<=1e-9){active_=false;hadWet_=false;actualRatio_=1;}
+            else return fallback(dry);
+        }
         // Prime enough source history before any two-grain interpolation.
         if(!active_&&desired&&n>=static_cast<std::uint64_t>(std::ceil(rate_/70))){
             active_=makeGrain(double(n),desired,left_,double(n),t,timelineRatio,nullptr)&&
@@ -84,7 +93,18 @@ public:
             else active_=false;
         }
         const bool wetAvailable=active_&&right_.center>double(n)&&left_.center<=double(n);
-        const double target=wetAvailable&&desired==left_.generation?1:0;
+        // The declared audio delay already exposes the next 3ms of control
+        // history. Pre-release the outgoing generation before its boundary.
+        // No extra audio delay and no future PCM access.
+        const auto release=std::min(delay_,static_cast<unsigned>(std::ceil(.003*rate_)));
+        if(causalHistory_&&wetAvailable&&desired==left_.generation&&release){
+            const auto ahead=(control_[(n+release)&mask]>>16);
+            if(ahead!=desired&&releaseGeneration_!=desired){
+                releaseGeneration_=desired;releaseDeadline_=n+release;++plannedReleases_;
+            }
+        }
+        const bool releasing=causalHistory_&&releaseGeneration_==desired&&n<=releaseDeadline_;
+        const double target=wetAvailable&&desired==left_.generation&&!releasing?1:0;
         const double step=1/(.003*rate_);
         mix_+=std::clamp(target-mix_,-step,step);
         if(!wetAvailable)return fallback(dry);
@@ -95,6 +115,10 @@ public:
         if(!read(left_.source+double(n)-left_.center,t,a)||!read(right_.source+double(n)-right_.center,t,b)){
             ++faults_;return fallback(dry);
         }
+        // For admitted periodic cycles both tables use the same output
+        // phase; their envelope amplitudes are interpolated in time.
+        if(left_.envelopeValid)a=HarmonicEnvelope::sample(left_.table,u);
+        if(right_.envelopeValid)b=HarmonicEnvelope::sample(right_.table,u);
         actualRatio_=left_.ratio;
         hadWet_=true;
         return emit(static_cast<float>(double(dry)+mix_*(a+(b-a)*w-double(dry))));
@@ -127,7 +151,8 @@ private:
     }
     float emit(float sample) noexcept {previousOutput_=lastOutput_;return lastOutput_=sample;}
     struct Epoch {double source{},period{},ratio{1};std::uint64_t generation{};};
-    struct Grain {double center{},source{},period{},ratio{1};std::uint64_t generation{};};
+    struct Grain {double center{},source{},period{},ratio{1};std::uint64_t generation{};
+        HarmonicEnvelope::Table table{};bool envelopeValid{};};
     static constexpr unsigned capacity=8192,mask=capacity-1,epochCapacity=128;
     void addEpoch(double pos,double period,double ratio)noexcept{
         epochs_[epochCount_&(epochCapacity-1)]={pos,period,ratio,generation_};++epochCount_;
@@ -149,7 +174,13 @@ private:
         if(!chosen||best>chosen->period*(causalHistory_?2.25:.8))return false;
         if(causalHistory_&&best>chosen->period*.8)++historicalGrains_;
         g={center,chosen->source,chosen->period,causalHistory_?std::clamp(timelineRatio,.8,1.25):chosen->ratio,generation};
-        if(causalHistory_&&generation==generation_&&desiredSimilarity(g,previous,outputStart,now))++refinements_;
+        if(causalHistory_&&generation==generation_){
+            if(desiredSimilarity(g,previous,outputStart,now))++refinements_;
+            if(g.source-2*g.period>=double(generationStart_)&&g.period>=rate_/300&&g.period<=rate_/85){
+                g.envelopeValid=envelope_.build(g.source,g.period,g.ratio,[&](double p,double& v){return read(p,now,v);},g.table);
+                if(g.envelopeValid)++envelopeGrains_;
+            }
+        }
         return true;
     }
     // Bounded reference history at hostRate/4 (4096 host samples).
@@ -163,6 +194,27 @@ private:
         const double q=pos/referenceStride;const auto i=static_cast<std::uint64_t>(q);
         const double a=reference_[i&referenceMask],b=reference_[(i+1)&referenceMask];
         value=a+(b-a)*(q-double(i));return true;
+    }
+    // Measured pitch-synchronous landmark: select the strongest local
+    // guide slope in a bounded window about the prior mark trajectory.
+    // Not an EGG-validated GCI. Prediction remains a confidence fallback.
+    double anchorMark(double predicted,double period,std::uint64_t now) noexcept {
+        const double center=lastMark_>=0?lastMark_+period:predicted-.5*period;
+        const double radius=period*(lastMark_>=0?.13:.23);
+        double best=0,position=center,energy=0;unsigned count=0;
+        for(int k=-8;k<=8;++k){
+            const double p=center+radius*k/8;double a=0,b=0;
+            if(!refRead(p-2,now,a)||!refRead(p+2,now,b))continue;
+            const double slope=std::abs(b-a);energy+=slope*slope;++count;
+            const double score=slope*(1-.12*std::abs(k)/8.);
+            if(score>best){best=score;position=p;}
+        }
+        if(count>=9&&energy>1e-18&&best>=.8*std::sqrt(energy/count)&&
+           position>=double(generationStart_)&&(lastMark_<0||position>lastMark_+.7*period)){
+            lastMark_=position;++anchoredMarks_;return position;
+        }
+        if(lastMark_>=0){lastMark_+=period;return std::min(lastMark_,predicted);}
+        return predicted;
     }
     bool desiredSimilarity(Grain& g,const Grain* previous,double outputStart,std::uint64_t now) const noexcept {
         if(previous&&previous->generation!=g.generation)return false;
@@ -209,11 +261,12 @@ private:
     std::array<float,referenceCapacity> reference_{};
     std::array<std::uint64_t,capacity> control_{};
     std::array<Epoch,epochCapacity> epochs_{};
-    Grain left_{},right_{};double rate_{},phase_{},mix_{},actualRatio_{1};
+    HarmonicEnvelope envelope_{};Grain left_{},right_{};double rate_{},phase_{},mix_{},actualRatio_{1};
     std::uint64_t clock_{},epochCount_{},generation_{},faults_{};
     unsigned delay_{},bridgeLength_{},bridgeRemaining_{};bool ready_{},causalHistory_{},lastVoiced_{},active_{},hadWet_{};
     float bridgeStart_{},lastOutput_{},previousOutput_{};
     double bridgeSlope_{},bridgePeak_{},smoothRatio_{1},ratioAlpha_{};
-    std::uint64_t bridgeCount_{},historicalGrains_{},refinements_{},generationStart_{};
+    std::uint64_t bridgeCount_{},historicalGrains_{},refinements_{},generationStart_{},anchoredMarks_{},plannedReleases_{},envelopeGrains_{},releaseGeneration_{},releaseDeadline_{};
+    double lastMark_{-1};
 };
 }

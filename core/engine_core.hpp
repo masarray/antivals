@@ -30,6 +30,9 @@ public:
     [[nodiscard]] const RuntimeObservation& latest()const noexcept{return telemetry_;}
     [[nodiscard]] std::uint64_t bridgedSeams()const noexcept{return renderer_.bridgedSeams();}
     [[nodiscard]] std::uint64_t phaseRefinements()const noexcept{return renderer_.phaseRefinements();}
+    [[nodiscard]] std::uint64_t anchoredMarks()const noexcept{return renderer_.anchoredMarks();}
+    [[nodiscard]] std::uint64_t plannedReleases()const noexcept{return renderer_.plannedReleases();}
+    [[nodiscard]] std::uint64_t envelopeGrains()const noexcept{return renderer_.envelopeGrains();}
     float push(float input)noexcept{return render(input,0,input,false).first;}
     std::pair<float,float> pushStereo(float left,float right)noexcept{
         // Linked pitch intent. Mid guide unless destructive cancellation; energy

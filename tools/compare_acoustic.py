@@ -24,10 +24,13 @@ for name in sorted(a):
                      baseline_p01_db=x["local_p01_db"], candidate_p01_db=y["local_p01_db"],
                      candidate_seams=y["bridged_seams"], candidate_refinements=y["phase_refinements"]))
 s,t=base["summary"],candidate["summary"]
-summary=dict(baseline_sha="3bc05d52b40b90be5cb0d00a6f02eedf73af76e5",
+summary=dict(baseline_sha="0279d3128779d105e86a1f5f76bdcdeae8c43d2c",
              baseline_max_rms_db=s["max_abs_rms_delta_db"], candidate_max_rms_db=t["max_abs_rms_delta_db"],
              baseline_severe_dips=s["local_dips_below_minus_6db"], candidate_severe_dips=t["local_dips_below_minus_6db"],
              local_windows=t["local_windows"], candidate_seams=t["bridged_seams"], candidate_refinements=t["phase_refinements"],
+             baseline_seams=s["bridged_seams"], candidate_planned_releases=t["planned_releases"],
+             candidate_anchored_marks=t["anchored_marks"],candidate_envelope_grains=t["envelope_grains"],
+             baseline_severe_locations=s["severe_locations"],candidate_severe_locations=t["severe_locations"],
              global_rms_non_regression=t["max_abs_rms_delta_db"]<=s["max_abs_rms_delta_db"]+1e-9,
              severe_dip_non_regression=t["local_dips_below_minus_6db"]<=s["local_dips_below_minus_6db"],
              improved_track_rms=sum(abs(r["candidate_rms_db"])<abs(r["baseline_rms_db"]) for r in rows),

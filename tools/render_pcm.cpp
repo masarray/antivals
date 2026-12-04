@@ -28,6 +28,6 @@ int main(int argc,char** argv){
         for(std::streamsize i=0;i<n;i+=2){int v=data[i]+256*data[i+1];sample(static_cast<float>(v>=32768?v-65536:v)/32768.f);}}
     if(std::cin.bad())return 1;
     for(unsigned i=0;i<latency;++i)sample(0);
-    std::cerr<<"samples="<<out<<" wet_samples="<<wet<<" peak="<<peak<<" faults="<<e.latest().rendererFaults<<" seams="<<e.bridgedSeams()<<" phase_refinements="<<e.phaseRefinements()<<" latency="<<latency<<'\n';
+    std::cerr<<"samples="<<out<<" wet_samples="<<wet<<" peak="<<peak<<" faults="<<e.latest().rendererFaults<<" seams="<<e.bridgedSeams()<<" phase_refinements="<<e.phaseRefinements()<<" anchored_marks="<<e.anchoredMarks()<<" planned_releases="<<e.plannedReleases()<<" envelope_grains="<<e.envelopeGrains()<<" latency="<<latency<<'\n';
     return !std::cout?1:0;
 }
