@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include <numbers>
+#include <utility>
 #include "harmonic_envelope.hpp"
 namespace antivals {
 // Two-grain pitch-synchronous renderer. Predicted epochs with bounded
@@ -18,8 +19,10 @@ public:
         causalHistory_=causalHistory;envelope_.prepare();ratioAlpha_=ready_?-std::expm1(-1/(.001*rate_)):0;reset();return ready_;
     }
     void reset() noexcept {
-        samples_.fill(0);control_.fill(0);reference_.fill(0);clock_=0;epochCount_=0;phase_=0;generation_=0;
+        samples_.fill(0);rightSamples_.fill(0);control_.fill(0);reference_.fill(0);clock_=0;epochCount_=0;phase_=0;generation_=0;
         lastVoiced_=false;active_=false;mix_=0;actualRatio_=1;left_={};right_={};faults_=0;bridgeCount_=0;historicalGrains_=0;bridgeRemaining_=0;bridgeStart_=lastOutput_=previousOutput_=0;bridgeSlope_=bridgePeak_=0;hadWet_=false;
+        rightLast_=rightPrevious_=rightBridgeStart_=0;rightBridgeSlope_=rightBridgePeak_=0;
+        stereoMode_=false;modeStart_=0;sharedModels_=dualModels_=0;
         smoothRatio_=1;generationStart_=0;refinements_=0;anchoredMarks_=plannedReleases_=envelopeGrains_=envelopeReuses_=0;
         seamReasons_.fill(0);lastSeamReason_=0;
         lastMark_=-1;releaseGeneration_=0;releaseDeadline_=0;
@@ -37,6 +40,8 @@ public:
     [[nodiscard]] std::uint64_t plannedReleases()const noexcept{return plannedReleases_;}
     [[nodiscard]] std::uint64_t envelopeGrains()const noexcept{return envelopeGrains_;}
     [[nodiscard]] std::uint64_t envelopeReuses()const noexcept{return envelopeReuses_;}
+    [[nodiscard]] std::uint64_t sharedModels()const noexcept{return sharedModels_;}
+    [[nodiscard]] std::uint64_t dualModels()const noexcept{return dualModels_;}
     [[nodiscard]] unsigned lastSeamReason()const noexcept{return lastSeamReason_;}
     [[nodiscard]] std::uint64_t tailReleases()const noexcept{return tailReleases_;}
     [[nodiscard]] const std::array<std::uint64_t,3>& seamReasons()const noexcept{return seamReasons_;}
@@ -46,10 +51,24 @@ public:
     // Both stereo channels receive exactly the same phase guide. Never use
     // independent per-channel similarity decisions for linked stereo.
     float pushLinked(float input,float guide,double hz,double ratio,bool voiced,bool forceDry=false) noexcept {
+        return pushFrame<false>(input,0,guide,hz,ratio,voiced,forceDry).first;
+    }
+    std::pair<float,float> pushStereo(float input,float right,float guide,double hz,double ratio,bool voiced,bool forceDry=false) noexcept {
+        return pushFrame<true>(input,right,guide,hz,ratio,voiced,forceDry);
+    }
+private:
+    template<bool Stereo>
+    std::pair<float,float> pushFrame(float input,float other,float guide,double hz,double ratio,bool voiced,bool forceDry) noexcept {
         if(!std::isfinite(input)||std::abs(input)>1e6f){input=0;++faults_;voiced=false;}
-        if(!ready_)return input;
+        if constexpr(Stereo)if(!std::isfinite(other)||std::abs(other)>1e6f){other=0;++faults_;voiced=false;}
+        if(!ready_)return {input,other};
         const auto t=clock_++;
+        // Layout transitions preserve PDC but invalidate old model authority.
+        if(stereoMode_!=Stereo){stereoMode_=Stereo;modeStart_=t;active_=hadWet_=false;mix_=0;actualRatio_=1;
+            lastVoiced_=false;bridgeRemaining_=tailRemaining_=0;releaseGeneration_=0;
+            rightLast_=rightPrevious_=0;}
         samples_[t&mask]=input;
+        if constexpr(Stereo)rightSamples_[t&mask]=other;
         if(causalHistory_&&(t%referenceStride)==0)
             reference_[(t/referenceStride)&referenceMask]=std::isfinite(guide)&&std::abs(guide)<=1e6f?guide:0;
         voiced=voiced&&std::isfinite(hz)&&hz>=70&&hz<=1000&&std::isfinite(ratio);
@@ -88,9 +107,10 @@ public:
         }
         control_[t&mask]=(voiced?(generation_<<17):0)|
             (wetRequested_?(std::uint64_t(1)<<16):0)|encoded;
-        if(t<delay_)return 0; // declared fixed delay startup
+        if(t<delay_)return {0,0}; // declared fixed delay startup
         const auto n=t-delay_;
         const float dry=samples_[n&mask];
+        const float dryR=Stereo&&n>=modeStart_?rightSamples_[n&mask]:0;
         const auto control=control_[n&mask];
         const auto desired=forceDry||!(control&(std::uint64_t(1)<<16))?0:(control>>17);
         const double timelineRatio=1+(double(control_[n&mask]&65535)-32768)/65536;
@@ -99,22 +119,22 @@ public:
         if(releaseGeneration_&&(n>releaseDeadline_||desired!=releaseGeneration_)){
             releaseGeneration_=0;releaseDeadline_=0;
         }
-        if(bridgeRemaining_)return bridge(dry);
-        if(tailRemaining_)return tail(dry,n,t,control>>17);
+        if(bridgeRemaining_)return bridge<Stereo>(dry,dryR);
+        if(tailRemaining_)return tail<Stereo>(dry,dryR,n,t,control>>17);
         // No wet data across a newly voiced generation. At seams use a 3ms ramp.
         if(active_&&desired&&desired!=left_.generation){
             if(causalHistory_&&mix_<=1e-9){active_=false;hadWet_=false;actualRatio_=1;}
-            else return fallback(dry,0);
+            else return fallback<Stereo>(dry,dryR,0);
         }
         // Prime enough source history before any two-grain interpolation.
-        if(!active_&&desired&&desired!=releaseGeneration_&&n>=static_cast<std::uint64_t>(std::ceil(rate_/70))){
-            active_=makeGrain(double(n),desired,left_,double(n),t,timelineRatio,nullptr)&&
-                makeGrain(left_.center+left_.period/left_.ratio,desired,right_,double(n),t,timelineRatio,&left_);
+        if(!active_&&desired&&desired!=releaseGeneration_&&n>=modeStart_&&n>=static_cast<std::uint64_t>(std::ceil(rate_/70))){
+            active_=makeGrain<Stereo>(double(n),desired,left_,double(n),t,timelineRatio,nullptr)&&
+                makeGrain<Stereo>(left_.center+left_.period/left_.ratio,desired,right_,double(n),t,timelineRatio,&left_);
         }
         if(active_&&double(n)>=right_.center){
             left_=right_;
             Grain next{};
-            if(makeGrain(left_.center+left_.period/left_.ratio,left_.generation,next,double(n),t,timelineRatio,&left_))right_=next;
+            if(makeGrain<Stereo>(left_.center+left_.period/left_.ratio,left_.generation,next,double(n),t,timelineRatio,&left_))right_=next;
             else {
                 active_=false;
                 // At a normal grain boundary the previous right grain is
@@ -123,7 +143,7 @@ public:
                 if(causalHistory_&&hadWet_&&mix_>0&&(control>>17)==left_.generation){
                     tailLength_=std::max(2u,static_cast<unsigned>(std::ceil(.003*rate_)));
                     tailRemaining_=tailLength_;++tailReleases_;
-                    return tail(dry,n,t,control>>17);
+                    return tail<Stereo>(dry,dryR,n,t,control>>17);
                 }
             }
         }
@@ -142,45 +162,47 @@ public:
         const double target=wetAvailable&&desired==left_.generation&&!releasing?1:0;
         const double step=1/(.003*rate_);
         mix_+=std::clamp(target-mix_,-step,step);
-        if(!wetAvailable)return fallback(dry,1);
-        if(mix_<=0){active_=false;actualRatio_=1;hadWet_=false;return emit(dry);}
+        if(!wetAvailable)return fallback<Stereo>(dry,dryR,1);
+        if(mix_<=0){active_=false;actualRatio_=1;hadWet_=false;return emit<Stereo>(dry,dryR);}
         const double u=(double(n)-left_.center)/(right_.center-left_.center);
         const double w=.5-.5*std::cos(std::numbers::pi*u);
-        double a=0,b=0;
-        if(!read(left_.source+double(n)-left_.center,t,a)||!read(right_.source+double(n)-right_.center,t,b)){
-            ++faults_;return fallback(dry,2);
+        double a=0,b=0,ar=0,br=0;
+        if(!grainSample<Stereo>(left_,n,t,u,a,ar)||!grainSample<Stereo>(right_,n,t,u,b,br)){
+            ++faults_;return fallback<Stereo>(dry,dryR,2);
         }
-        // For admitted periodic cycles both tables use the same output
-        // phase; their envelope amplitudes are interpolated in time.
-        if(left_.envelopeValid)a=HarmonicEnvelope::sample(left_.table,u);
-        if(right_.envelopeValid)b=HarmonicEnvelope::sample(right_.table,u);
         actualRatio_=left_.ratio;
         hadWet_=true;
-        return emit(static_cast<float>(double(dry)+mix_*(a+(b-a)*w-double(dry))));
+        const float y=static_cast<float>(double(dry)+mix_*(a+(b-a)*w-double(dry)));
+        const float yr=Stereo?static_cast<float>(double(dryR)+mix_*(ar+(br-ar)*w-double(dryR))):0;
+        return emit<Stereo>(y,yr);
     }
 private:
     // Emergency seam: bounded continuation of the last emitted trajectory,
     // fading to aligned dry. No stale grain reads or amplitude normalization.
     // Exact first sample and convex peak bound; legacy comparator retains hold.
     // Reasons: generation boundary, unavailable grain, invalid read.
-    float tail(float dry,std::uint64_t n,std::uint64_t now,std::uint64_t acousticGeneration) noexcept {
+    template<bool Stereo>
+    std::pair<float,float> tail(float dry,float dryR,std::uint64_t n,std::uint64_t now,std::uint64_t acousticGeneration) noexcept {
         if(acousticGeneration!=left_.generation){
             tailRemaining_=0;
-            return fallback(dry,0);
+            return fallback<Stereo>(dry,dryR,0);
         }
         const double offset=double(n)-left_.center;
-        double value=0;
+        double value=0,valueR=0;
         if(left_.envelopeValid){
-            value=HarmonicEnvelope::sample(left_.table,offset/(left_.period/left_.ratio));
+            const double phase=offset/(left_.period/left_.ratio);
+            value=HarmonicEnvelope::sample(left_.table,phase);
+            if constexpr(Stereo)valueR=HarmonicEnvelope::sample(left_.tableR,phase);
         }else{
             const double source=left_.source+offset;
             if(source<0||source>=double(now)||double(now)-source>=capacity-1){
-                tailRemaining_=0;return fallback(dry,1);
+                tailRemaining_=0;return fallback<Stereo>(dry,dryR,1);
             }
             const auto i=static_cast<std::uint64_t>(source);
             if((control_[i&mask]>>17)!=left_.generation||
-               (control_[(i+1)&mask]>>17)!=left_.generation||!read(source,now,value)){
-                tailRemaining_=0;return fallback(dry,1);
+               (control_[(i+1)&mask]>>17)!=left_.generation||!read(source,now,value)||
+               (Stereo&&!readRight(source,now,valueR))){
+                tailRemaining_=0;return fallback<Stereo>(dry,dryR,1);
             }
         }
         // Linear reduction of the existing wet authority; no new amplitude
@@ -188,20 +210,27 @@ private:
         mix_*=double(tailRemaining_-1)/tailRemaining_;
         --tailRemaining_;
         if(!tailRemaining_){mix_=0;hadWet_=false;actualRatio_=1;}
-        return emit(static_cast<float>(double(dry)+mix_*(value-double(dry))));
+        return emit<Stereo>(static_cast<float>(double(dry)+mix_*(value-double(dry))),
+            Stereo?static_cast<float>(double(dryR)+mix_*(valueR-double(dryR))):0);
     }
-    float fallback(float dry,unsigned reason)noexcept{
+    template<bool Stereo>
+    std::pair<float,float> fallback(float dry,float dryR,unsigned reason)noexcept{
         active_=false;mix_=0;actualRatio_=1;
         if(hadWet_){
             bridgeStart_=lastOutput_;bridgeSlope_=causalHistory_?double(lastOutput_)-previousOutput_:0;
             bridgePeak_=std::max(std::abs(double(lastOutput_)),std::abs(double(previousOutput_)));
+            if constexpr(Stereo){
+                rightBridgeStart_=rightLast_;rightBridgeSlope_=causalHistory_?double(rightLast_)-rightPrevious_:0;
+                rightBridgePeak_=std::max(std::abs(double(rightLast_)),std::abs(double(rightPrevious_)));
+            }
             bridgeLength_=std::max(2u,static_cast<unsigned>(std::ceil(.0015*rate_)));
             bridgeRemaining_=bridgeLength_;++bridgeCount_;++seamReasons_[reason];lastSeamReason_=reason;hadWet_=false;
-            return bridge(dry);
+            return bridge<Stereo>(dry,dryR);
         }
-        return emit(dry);
+        return emit<Stereo>(dry,dryR);
     }
-    float bridge(float dry)noexcept{
+    template<bool Stereo>
+    std::pair<float,float> bridge(float dry,float dryR)noexcept{
         const double u=double(bridgeRemaining_-1)/double(bridgeLength_-1);
         const double w=u*u*(3-2*u);
         const double elapsed=double(bridgeLength_-bridgeRemaining_);
@@ -210,17 +239,28 @@ private:
         const double continuation=std::clamp(double(bridgeStart_)+bridgeSlope_*std::min(elapsed,4.)*u,
                                              -bridgePeak_,bridgePeak_);
         --bridgeRemaining_;
-        return emit(static_cast<float>(w*continuation+(1-w)*dry));
+        float yr=0;
+        if constexpr(Stereo){
+            const auto cr=std::clamp(double(rightBridgeStart_)+rightBridgeSlope_*std::min(elapsed,4.)*u,-rightBridgePeak_,rightBridgePeak_);
+            yr=static_cast<float>(w*cr+(1-w)*dryR);
+        }
+        return emit<Stereo>(static_cast<float>(w*continuation+(1-w)*dry),yr);
     }
-    float emit(float sample) noexcept {previousOutput_=lastOutput_;return lastOutput_=sample;}
+    template<bool Stereo>
+    std::pair<float,float> emit(float sample,float other) noexcept {
+        previousOutput_=lastOutput_;lastOutput_=sample;
+        if constexpr(Stereo){rightPrevious_=rightLast_;rightLast_=other;}
+        return {sample,other};
+    }
     struct Epoch {double source{},period{},ratio{1};std::uint64_t generation{};double measured{-1};};
     struct Grain {double center{},source{},period{},ratio{1};std::uint64_t generation{};
-        HarmonicEnvelope::Table table{};bool envelopeValid{};
+        HarmonicEnvelope::Table table{},tableR{};bool envelopeValid{};
         double modelSource{},modelPeriod{},modelRatio{1};};
     static constexpr unsigned capacity=8192,mask=capacity-1,epochCapacity=128;
     void addEpoch(double pos,double period,double ratio,double measured)noexcept{
         epochs_[epochCount_&(epochCapacity-1)]={pos,period,ratio,generation_,measured};++epochCount_;
     }
+    template<bool Stereo>
     bool makeGrain(double center,std::uint64_t generation,Grain& g,double outputStart,
                    std::uint64_t now,double timelineRatio,const Grain* previous) noexcept{
         double best=1e30;const Epoch* chosen=nullptr;
@@ -231,6 +271,7 @@ private:
             // A grain read must never require future PCM. At short delay use
             // a retained same-generation epoch rather than a future mark.
             if(causalHistory_&&(e.source>center+double(delay_)-2||e.source+outputStart-center<0))continue;
+            if constexpr(Stereo)if(e.source+outputStart-center<double(modeStart_))continue;
             const double d=std::abs(e.source-center);
             if(d<best){best=d;chosen=&e;}
             else if(chosen&&e.source<center)break;
@@ -249,12 +290,23 @@ private:
                measured<=g.center+double(delay_)-2&&measured+outputStart-g.center>=0&&
                g.period>=rate_/300&&g.period<=rate_/85){
                 if(previous&&previous->envelopeValid&&previous->generation==generation&&
-                   reusableEnvelope(*previous,measured,g.period,g.ratio,now)){
-                    g.table=previous->table;g.envelopeValid=true;
+                   reusableEnvelope(*previous,measured,g.period,g.ratio,now,false)&&
+                   (!Stereo||reusableEnvelope(*previous,measured,g.period,g.ratio,now,true))){
+                    g.table=previous->table;if constexpr(Stereo)g.tableR=previous->tableR;g.envelopeValid=true;
                     g.modelSource=previous->modelSource;g.modelPeriod=previous->modelPeriod;g.modelRatio=previous->modelRatio;
                     ++envelopeReuses_;
                 }else{
                     g.envelopeValid=envelope_.build(measured,g.period,g.ratio,[&](double p,double& v){return read(p,now,v);},g.table);
+                    if constexpr(Stereo)if(g.envelopeValid){
+                        double scale=0;
+                        if(proportionalCycles(measured,g.period,now,scale)){
+                            for(unsigned i=0;i<HarmonicEnvelope::size;++i)g.tableR[i]=static_cast<float>(scale*g.table[i]);
+                            ++sharedModels_;
+                        }else{
+                            g.envelopeValid=envelope_.build(measured,g.period,g.ratio,[&](double p,double& v){return readRight(p,now,v);},g.tableR);
+                            if(g.envelopeValid)++dualModels_;
+                        }
+                    }
                     if(g.envelopeValid){g.modelSource=measured;g.modelPeriod=g.period;g.modelRatio=g.ratio;}
                 }
                 if(g.envelopeValid){g.source=measured;++envelopeGrains_;}
@@ -266,15 +318,16 @@ private:
     // A cycle may reuse the table only if it still agrees with the
     // ORIGINAL measured model cycle, not a chain of preceding copies.
     // Bound model age by 20ms and compare real PCM, level and ratio.
-    bool reusableEnvelope(const Grain& old,double source,double period,double ratio,std::uint64_t now)const noexcept {
+    bool reusableEnvelope(const Grain& old,double source,double period,double ratio,std::uint64_t now,bool right)const noexcept {
         if(source<old.modelSource||source-old.modelSource>rate_*.020||
            std::abs(period/old.modelPeriod-1)>.025||std::abs(ratio-old.modelRatio)>.002)return false;
         if(source==old.modelSource&&period==old.modelPeriod&&ratio==old.modelRatio)return true;
         double aa=0,bb=0,ab=0,diff=0;
         for(unsigned j=0;j<24;++j){
             const double u=(j+.5)/24;double a=0,b=0;
-            if(!read(old.modelSource-old.modelPeriod+u*old.modelPeriod,now,a)||
-               !read(source-period+u*period,now,b))return false;
+            const auto get=[&](double p,double& v){return right?readRight(p,now,v):read(p,now,v);};
+            if(!get(old.modelSource-old.modelPeriod+u*old.modelPeriod,a)||
+               !get(source-period+u*period,b))return false;
             aa+=a*a;bb+=b*b;ab+=a*b;diff+=(a-b)*(a-b);
         }
         return aa>1e-14&&bb>1e-14&&ab>=.995*std::sqrt(aa*bb)&&
@@ -381,12 +434,48 @@ private:
         if(offset==0||best<.65||best<base+.025)return false;
         g.source+=offset;return true;
     }
+    // A shared table is allowed only after checking actual full-rate PCM
+    // across both completed cycles. Nonproportional stereo gets its own
+    // table under the SAME admission and synthesis schedule.
+    bool proportionalCycles(double source,double period,std::uint64_t now,double& scale)const noexcept {
+        const double start=std::floor(source-2*period),end=std::ceil(source);
+        if(start<double(modeStart_)||start<0||end>double(now)||double(now)-start>=capacity-1)return false;
+        const auto first=static_cast<std::uint64_t>(start),last=static_cast<std::uint64_t>(end);
+        double peak=0,otherPeak=0,pivot=0,pivotR=0;
+        for(auto i=first;i<=last;++i){
+            const double a=samples_[i&mask],b=rightSamples_[i&mask];
+            if(std::abs(a)>peak){peak=std::abs(a);pivot=a;pivotR=b;}
+            otherPeak=std::max(otherPeak,std::abs(b));
+        }
+        if(peak<1e-9)return false;
+        scale=pivotR/pivot;
+        if(std::abs(scale)<1e-6||std::abs(scale)>1e6)return false;
+        const double tolerance=otherPeak*2e-7;
+        for(auto i=first;i<=last;++i)
+            if(std::abs(double(rightSamples_[i&mask])-scale*double(samples_[i&mask]))>tolerance)return false;
+        return true;
+    }
+    template<bool Stereo>
+    bool grainSample(const Grain& g,std::uint64_t n,std::uint64_t now,double u,double& a,double& ar)const noexcept {
+        if(g.envelopeValid){
+            a=HarmonicEnvelope::sample(g.table,u);
+            if constexpr(Stereo)ar=HarmonicEnvelope::sample(g.tableR,u);
+            return true;
+        }
+        const double pos=g.source+double(n)-g.center;
+        return read(pos,now,a)&&(!Stereo||readRight(pos,now,ar));
+    }
+    bool readRight(double pos,std::uint64_t now,double& value)const noexcept {
+        if(pos<double(modeStart_)||pos<0||pos>=double(now)||double(now)-pos>=capacity-1)return false;
+        const auto i=static_cast<std::uint64_t>(pos);const double a=rightSamples_[i&mask],b=rightSamples_[(i+1)&mask];
+        value=a+(b-a)*(pos-double(i));return true;
+    }
     bool read(double pos,std::uint64_t now,double& value)const noexcept{
         if(pos<0||pos>=double(now)||double(now)-pos>=capacity-1)return false;
         const auto i=static_cast<std::uint64_t>(pos);const double a=samples_[i&mask],b=samples_[(i+1)&mask];
         value=a+(b-a)*(pos-double(i));return true;
     }
-    std::array<float,capacity> samples_{};
+    std::array<float,capacity> samples_{},rightSamples_{};
     std::array<float,referenceCapacity> reference_{};
     std::array<std::uint64_t,capacity> control_{};
     std::array<Epoch,epochCapacity> epochs_{};
@@ -399,5 +488,8 @@ private:
     double lastMark_{-1};
     std::array<std::uint64_t,3> seamReasons_{};unsigned lastSeamReason_{};
     unsigned tailRemaining_{},tailLength_{};std::uint64_t tailReleases_{};bool wetRequested_{};
+    float rightLast_{},rightPrevious_{},rightBridgeStart_{};
+    double rightBridgeSlope_{},rightBridgePeak_{};
+    bool stereoMode_{};std::uint64_t modeStart_{},sharedModels_{},dualModels_{};
 };
 }

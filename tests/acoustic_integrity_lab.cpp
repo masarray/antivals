@@ -101,6 +101,31 @@ int main(){
         check(l.envelopeGrains()>0&&l.envelopeGrains()==r.envelopeGrains()&&maxDelta<1e-6&&l.faults()==0&&r.faults()==0,"active dense linked stereo");
         std::cout<<"dense_stereo_rate="<<rate<<" envelope_grains="<<l.envelopeGrains()<<" delta="<<maxDelta<<'\n';
     }
+    // Actual shared scheduler: proportional stereo must match its mono
+    // reference and share models; a silent or nonperiodic side must not
+    // acquire energy from the other channel.
+    for(int rate:{44100,48000,96000}){
+        RealtimeRenderer shared,mono,independent;
+        check(shared.prepare(rate,8,true)&&mono.prepare(rate,8,true)&&independent.prepare(rate,8,true),"shared prepare");
+        double maxDelta=0,monoDelta=0,silentPeak=0;std::uint32_t rng=1234567;
+        for(int i=0;i<rate*2;++i){
+            const double p=2*std::numbers::pi*180*i/rate;
+            double v=0;
+            for(int k=1;k<=32;++k){const double f=k*180.;v+=(.5*std::exp(-.5*std::pow((f-700)/140,2))+.35*std::exp(-.5*std::pow((f-1900)/210,2)))*std::sin(k*p);}
+            const float x=float(.16*v);
+            const auto y=shared.pushStereo(x,-.8f*x,x,180,1.12,true);
+            const auto m=mono.pushLinked(x,x,180,1.12,true);
+            maxDelta=std::max(maxDelta,std::abs(double(y.second)+.8*y.first));monoDelta=std::max(monoDelta,std::abs(double(y.first)-m));
+            rng=1664525u*rng+1013904223u;
+            const float side=i<rate?0.f:float((double(rng)/4294967296.-.5)*.16);
+            const auto z=independent.pushStereo(x,side,x,180,1.12,true);
+            if(i<rate)silentPeak=std::max(silentPeak,std::abs(double(z.second)));
+            check(std::isfinite(z.first)&&std::isfinite(z.second),"nonproportional finite");
+        }
+        check(shared.sharedModels()>0&&shared.dualModels()==0&&maxDelta<2e-6&&monoDelta<1e-6&&silentPeak==0&&
+              shared.faults()==0&&independent.faults()==0,"shared schedule and no crosstalk");
+        std::cout<<"shared_stereo_rate="<<rate<<" shared_models="<<shared.sharedModels()<<" dual_models="<<shared.dualModels()<<" mono_delta="<<monoDelta<<" stereo_delta="<<maxDelta<<" silent_peak="<<silentPeak<<'\n';
+    }
     // A correction below 3 cents must not engage wet resynthesis or
     // alter a transient waveform. Exact dry transparency is intentional.
     for(int rate:{44100,48000,96000}){

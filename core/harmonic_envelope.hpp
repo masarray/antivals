@@ -14,19 +14,20 @@ public:
     using Table=std::array<float,size>;
     void prepare() noexcept {
         for(unsigned i=0;i<size/2;++i)twiddle_[i]=std::polar(1.,-2*std::numbers::pi*i/size);
+        for(unsigned i=0;i<size/2;++i){unsigned j=i,rev=0;for(unsigned b=1;b<size/2;b<<=1){rev=(rev<<1)|(j&1);j>>=1;}reverse_[i]=rev;}
     }
     template<class Read> bool build(double source,double period,double ratio,Read&& read,Table& table)const noexcept {
         if(period<120||std::abs(ratio-1)<.025)return false;
-        std::array<std::complex<double>,size> x{};
+        std::array<std::complex<double>,size/2+1> x{};
         std::array<double,size> original{};
         double aa=0,bb=0,ab=0,sourcePeak=0;
         for(unsigned i=0;i<size;++i){
             const double p=source-period+period*i/size;double a=0,b=0;
             if(!read(p,a)||!read(p-period,b))return false;
-            x[i]=a;original[i]=a;sourcePeak=std::max(sourcePeak,std::abs(a));aa+=a*a;bb+=b*b;ab+=a*b;
+            original[i]=a;sourcePeak=std::max(sourcePeak,std::abs(a));aa+=a*a;bb+=b*b;ab+=a*b;
         }
         if(aa<1e-14||bb<1e-14||ab<.975*std::sqrt(aa*bb)||aa/bb<.67||aa/bb>1.5)return false;
-        fft(x,false);
+        forward(original,x);
         std::array<double,size/2+1> magnitude{},logmag{};
         double peak=0,total=0,top=0;
         for(unsigned k=1;k<size/2;++k){magnitude[k]=std::abs(x[k]);peak=std::max(peak,magnitude[k]);total+=std::norm(x[k]);if(k>=size/3)top+=std::norm(x[k]);}
@@ -34,9 +35,9 @@ public:
         unsigned dense=0;
         for(unsigned k=1;k<size/2;++k){
             dense+=magnitude[k]>.035*peak;
-            logmag[k]=std::log(std::max(magnitude[k],peak*1e-5));
         }
         if(dense<5)return false;
+        for(unsigned k=1;k<size/2;++k)logmag[k]=std::log(std::max(magnitude[k],peak*1e-5));
         // Interleaved original PCM checks the cycle model against samples
         // not used by its FFT. Reject aliased or non-bandlimited cycles,
         // instead of silently removing breath/sibilant residual energy.
@@ -68,13 +69,13 @@ public:
             // not normalization or dynamic gain control.
             // Use the conservative lower of constant pulse-area and
             // constant spectral-power-density laws. Independent of level.
-            x[k]*=gain*densityGain;x[size-k]=std::conj(x[k]);
+            x[k]*=gain*densityGain;
         }
         x[size/2]=0;
-        fft(x,true);
+        inverse(x,original);
         // Reject large excursions rather than limiting/normalizing output.
         double outPeak=0;
-        for(const auto& v:x)outPeak=std::max(outPeak,std::abs(v.real()));
+        for(const auto v:original)outPeak=std::max(outPeak,std::abs(v));
         // A sampled source peak is already a safe lower bound. Only scan
         // full-rate history if the inexpensive proof is insufficient.
         if(outPeak>sourcePeak)for(double p=std::ceil(source-period);p<=source;++p){
@@ -83,7 +84,7 @@ public:
         // Reject an envelope model whose reconstructed cycle peak is
         // incompatible with the source. No peak clipping or AGC.
         if(outPeak>sourcePeak)return false;
-        for(unsigned i=0;i<size;++i)table[i]=static_cast<float>(x[i].real());
+        for(unsigned i=0;i<size;++i)table[i]=static_cast<float>(original[i]);
         return true;
     }
     static double sample(const Table& t,double phase) noexcept {
@@ -91,14 +92,42 @@ public:
         return t[i&(size-1)]+(t[(i+1)&(size-1)]-t[i&(size-1)])*(p-i);
     }
 private:
-    void fft(std::array<std::complex<double>,size>& x,bool inverse)const noexcept {
-        for(unsigned i=1,j=0;i<size;++i){unsigned bit=size>>1;for(;j&bit;bit>>=1)j^=bit;j^=bit;if(i<j)std::swap(x[i],x[j]);}
-        for(unsigned len=2;len<=size;len*=2)for(unsigned i=0;i<size;i+=len)for(unsigned j=0;j<len/2;++j){
+    using Complex=std::complex<double>;
+    using Packed=std::array<Complex,size/2>;
+    using Spectrum=std::array<Complex,size/2+1>;
+    void fft(Packed& x,bool inverse)const noexcept {
+        constexpr unsigned n=size/2;
+        for(unsigned i=0;i<n;++i)if(i<reverse_[i])std::swap(x[i],x[reverse_[i]]);
+        for(unsigned len=2;len<=n;len*=2)for(unsigned i=0;i<n;i+=len)for(unsigned j=0;j<len/2;++j){
             const auto w=twiddle_[j*size/len];const auto u=x[i+j],v=x[i+j+len/2]*(inverse?std::conj(w):w);
             x[i+j]=u+v;x[i+j+len/2]=u-v;
         }
-        if(inverse)for(auto& v:x)v/=size;
+        if(inverse)for(auto& v:x)v/=n;
     }
-    std::array<std::complex<double>,size/2> twiddle_{};
+    void forward(const std::array<double,size>& signal,Spectrum& out)const noexcept {
+        constexpr unsigned n=size/2;
+        Packed z{};for(unsigned i=0;i<n;++i)z[i]={signal[2*i],signal[2*i+1]};
+        fft(z,false);
+        out[0]={z[0].real()+z[0].imag(),0};out[n]={z[0].real()-z[0].imag(),0};
+        for(unsigned k=1;k<n;++k){
+            const auto a=z[k],b=std::conj(z[n-k]);
+            const auto even=(a+b)*.5,odd=(a-b)*Complex(0,-.5);
+            out[k]=even+twiddle_[k]*odd;
+        }
+    }
+    void inverse(const Spectrum& in,std::array<double,size>& signal)const noexcept {
+        constexpr unsigned n=size/2;
+        Packed z{};
+        z[0]={(in[0].real()+in[n].real())*.5,(in[0].real()-in[n].real())*.5};
+        for(unsigned k=1;k<n;++k){
+            const auto a=in[k],b=std::conj(in[n-k]);
+            const auto even=(a+b)*.5,odd=(a-b)*.5*std::conj(twiddle_[k]);
+            z[k]=even+Complex(0,1)*odd;
+        }
+        fft(z,true);
+        for(unsigned i=0;i<n;++i){signal[2*i]=z[i].real();signal[2*i+1]=z[i].imag();}
+    }
+    std::array<Complex,size/2> twiddle_{};
+    std::array<unsigned,size/2> reverse_{};
 };
 }
