@@ -300,7 +300,7 @@ private:
         if(popupKind_==type){dismiss();return;}
         popup_.clear();popupKind_=type;popupHover_=-1;
         const wchar_t* notes[]={L"C",L"C#",L"D",L"D#",L"E",L"F",L"F#",L"G",L"G#",L"A",L"A#",L"B"};
-        if(type==0){popup_.push_back({L"Manual",0});if(controller->supportsMusic()){popup_.push_back({L"Listen",1});popup_.push_back({L"Follow Music",2});}if(controller->supportsMidi())popup_.push_back({L"MIDI Targets",3});}
+        if(type==0){popup_.push_back({L"Manual",0});if(controller->supportsMusic()){popup_.push_back({L"Listen",1});popup_.push_back({L"Follow Music",2});}if(controller->supportsMidi())popup_.push_back({L"MIDI Targets",3});if(controller->hasMusicSourcePicker())popup_.push_back({L"Select music channel...",4});}
         if(type==1){popup_.push_back({L"Chromatic",4095});for(int m=0;m<2;++m)for(int i=0;i<12;++i)popup_.push_back({std::wstring(notes[i])+(m?L" Minor":L" Major"),scaleMask(i,m!=0)});}
         if(type==2){for(int i:{400,415,430,432,440,442,444,460,480})popup_.push_back({std::to_wstring(i)+L" Hz",i});}
         if(type==3){
@@ -339,7 +339,7 @@ private:
     void choose(int index){
         if(index<0){dismiss();return;}
         const int kind=popupKind_,value=popup_[index].value;dismiss();
-        if(kind==0)edit(ParameterId::Source,normalize(ParameterId::Source,value),true);
+        if(kind==0){if(value==4)controller->chooseMusicSource();else edit(ParameterId::Source,normalize(ParameterId::Source,value),true);}
         if(kind==1)edit(ParameterId::ManualMask,normalize(ParameterId::ManualMask,value),true);
         if(kind==2)edit(ParameterId::Reference,normalize(ParameterId::Reference,value),true);
         if(kind==3&&value==1)edit(ParameterId::ExactMidi,state_.config.get(ParameterId::ExactMidi)?0.:1.,true);
@@ -399,7 +399,7 @@ private:
                     Gdiplus::Graphics on(dc);on.SetCompositingMode(Gdiplus::CompositingModeSourceCopy);on.SetInterpolationMode(Gdiplus::InterpolationModeNearestNeighbor);on.DrawImage(self->buffer_.get(),Gdiplus::Rect(0,0,r.right,r.bottom),0,0,r.right,r.bottom,Gdiplus::UnitPixel);
                 }catch(...){FillRect(dc,&r,static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));}
             }EndPaint(window,&ps);return 0;}
-        case WM_TIMER:self->refresh();return 0;
+        case WM_TIMER:if(IsWindowVisible(window))self->refresh();return 0;
         case WM_LBUTTONDOWN:self->click(GET_X_LPARAM(l),GET_Y_LPARAM(l));return 0;
         case WM_RBUTTONDOWN:{auto [x,y]=self->logical(GET_X_LPARAM(l),GET_Y_LPARAM(l));const int note=hitKey(x,y);if(note>=0){self->controller->audition(unsigned(60+note));return 0;}break;}
         case WM_LBUTTONDBLCLK:{auto [x,y]=self->logical(GET_X_LPARAM(l),GET_Y_LPARAM(l));const auto id=dialAt(x,y);if(static_cast<unsigned>(id)){self->beginNumeric(id);return 0;}if(reference.contains(x,y)){self->beginNumeric(ParameterId::Reference);return 0;}break;}

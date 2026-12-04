@@ -27,6 +27,8 @@ struct NativeEditorBackend {
     virtual bool supportsLink()const noexcept{return true;}
     virtual bool supportsMidi()const noexcept{return true;}
     virtual bool supportsMusic()const noexcept{return true;}
+    virtual bool hasMusicSourcePicker()const noexcept{return false;}
+    virtual void chooseMusicSource(){}
     virtual bool linked()=0;
     virtual std::wstring linkCode(bool)=0;
     virtual bool joinLink(const std::wstring&)=0;
