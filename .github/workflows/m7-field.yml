@@ -1,0 +1,122 @@
+name: M7 professional vocal and live host field qualification
+on:
+  push:
+    branches: ['qualification/m7-field']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  real-arsonmix-host:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          path: qualification
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: masarray/arsonmix
+          ref: 380314b7589f3671a3c11fb750ac4c50647ecb04
+          path: host
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: juce-framework/JUCE
+          ref: 91ad83ae34a81e0833b1a2b0866f54846370ae53
+          path: JUCE
+          persist-credentials: false
+      - name: Fetch exact previously verified audition artifact
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $metadata = gh api repos/masarray/antivals/actions/artifacts/15819098706 | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $metadata.expired -or $metadata.workflow_run.head_sha -ne 'ddbeb526ed57e7ac82a76e110d332fdd53b691b8' -or $metadata.digest -ne 'sha256:72c4f044ede54e0ec5e453ecd2b3c1646adbfda10016939f5721bd521d759169') { throw 'Artifact provenance mismatch' }
+          curl.exe --fail --location --retry 2 --max-time 120 -H "Authorization: Bearer $env:GH_TOKEN" -H "Accept: application/vnd.github+json" https://api.github.com/repos/masarray/antivals/actions/artifacts/15819098706/zip -o audition.zip
+          if ($LASTEXITCODE -ne 0) { throw 'Artifact download failed' }
+          if ((Get-FileHash audition.zip -Algorithm SHA256).Hash -ne '72c4f044ede54e0ec5e453ecd2b3c1646adbfda10016939f5721bd521d759169') { throw 'ZIP digest mismatch' }
+          Expand-Archive -LiteralPath audition.zip -DestinationPath audition
+          Write-Host 'Exact source artifact ZIP digest verified'
+          if ((Get-Content audition/revision.txt -Raw).Trim() -ne 'ddbeb526ed57e7ac82a76e110d332fdd53b691b8') { throw 'Revision mismatch' }
+          $root = (Resolve-Path audition).Path
+          $count = 0
+          foreach ($line in Get-Content audition/sha256.txt) {
+            if ($line -notmatch '^([a-fA-F0-9]{64})  (.+)$') { throw 'Malformed manifest' }
+            $hash = $Matches[1]; $relative = $Matches[2]
+            $path = [IO.Path]::GetFullPath([IO.Path]::Combine($root,$relative))
+            if (!$path.StartsWith($root + [IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)) { throw 'Path escape' }
+            if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $hash) { throw "Hash mismatch: $relative" }
+            $count++
+          }
+          if ($count -lt 30) { throw 'Incomplete manifest' }
+          Write-Host "Verified exact audition revision and $count manifest entries"
+      - name: Configure production JUCE host probe only
+        shell: pwsh
+        run: |
+          if ((git -C host rev-parse HEAD) -ne '380314b7589f3671a3c11fb750ac4c50647ecb04') { throw 'Host source pin' }
+          if ((git -C JUCE rev-parse HEAD) -ne '91ad83ae34a81e0833b1a2b0866f54846370ae53') { throw 'JUCE source pin' }
+          cmake -S host/tests/antivals_integration -B build-av-host -A x64 "-DJUCE_ROOT=$PWD/JUCE"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build isolated actual host probe
+        run: cmake --build build-av-host --config Release --target ARMixAntiValsHostProbe --parallel 2
+      - name: Exercise actual AntiVals and native Doubler rack
+        shell: pwsh
+        run: |
+          $exe = @(Get-ChildItem build-av-host -Recurse -Filter ARMixAntiValsHostProbe.exe)
+          if ($exe.Count -ne 1) { throw 'Probe executable missing' }
+          $bundle = Get-Item audition/AntiVals-Audition.vst3
+          & $exe[0].FullName $bundle.FullName | Tee-Object -FilePath host-integration.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-Content host-integration.txt -Raw) -notmatch 'ARSONMIX_ANTIVALS PASS') { throw 'Probe summary absent' }
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: M7-ArSonMix-Host-Evidence
+          path: host-integration.txt
+          if-no-files-found: error
+          retention-days: 14
+      - name: Assemble field kit without rebuilding qualified DSP
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path field-kit | Out-Null
+          Copy-Item audition/* field-kit -Recurse
+          Copy-Item host-integration.txt field-kit/
+          Copy-Item qualification/docs/M7-FIELD-TEST.md field-kit/START-HERE.md
+          Copy-Item qualification/tools/field/Verify-FieldKit.ps1 field-kit/
+          Copy-Item qualification/tools/field/field-results.csv field-kit/
+          Copy-Item qualification/tools/field/Measure-Loopback.py field-kit/
+          "AntiVals=ddbeb526ed57e7ac82a76e110d332fdd53b691b8; ArSonMixProbe=380314b7589f3671a3c11fb750ac4c50647ecb04; JUCE=91ad83ae34a81e0833b1a2b0866f54846370ae53; Qualification=$env:GITHUB_SHA" | Set-Content field-kit/field-provenance.txt
+          & qualification/tools/field/Verify-FieldKit.ps1 -Root "$PWD/field-kit"
+          if (!$?) { throw 'Field kit verification failed' }
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: AntiVals-M7-Windows-FieldKit
+          path: field-kit/
+          if-no-files-found: error
+          retention-days: 14
+  professional-vocal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify no engine or plugin changes from qualified M6C
+        run: git diff --exit-code ddbeb526ed57e7ac82a76e110d332fdd53b691b8 -- core model plugin assets CMakeLists.txt
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build --target render_pcm --parallel 2
+      - name: Fetch checksum-pinned professional singer corpus
+        run: |
+          curl --fail --location --retry 2 --max-time 600 'https://zenodo.org/records/1193957/files/VocalSet.zip?download=1' -o "$RUNNER_TEMP/VocalSet.zip"
+          echo 'c44f60d34b8724b9a6f6d15e0a3158a9  '"$RUNNER_TEMP/VocalSet.zip" | md5sum -c -
+      - name: Evaluate predeclared balanced singer/technique subset
+        run: python3 tools/m7_vocalset.py "$RUNNER_TEMP/VocalSet.zip" ./build/render_pcm m7-professional-vocal.json
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: M7-Professional-Vocal-Report
+          path: m7-professional-vocal.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: Enforce basic signal safety (not perceptual certification)
+        run: python3 tools/m7_vocalset.py --gate m7-professional-vocal.json
+

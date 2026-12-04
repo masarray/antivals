@@ -1,0 +1,6 @@
+test_id,date,antivals_revision,arsonmix_revision,interface,asio_driver,rate_hz,buffer_samples,channels,mode,scale,speed,amount,duration_min,cpu_mean_pct,cpu_peak_pct,xruns_or_unknown,dropouts,crash_hang,unexpected_mute,physical_roundtrip_samples,comparison_mode,quality_1_to_5,naturalness_1_to_5,pass_fail_not_run,recording_timestamp,notes
+M7-01,,,,,,,,,Hard,,,,,,,,,,,,,,,NOT_RUN,,
+M7-02,,,,,,,,,Natural,,,,,,,,,,,,,,,NOT_RUN,,
+M7-03,,,,,,,,,Doubler,,,,,,,,,,,,,,,NOT_RUN,,
+M7-04,,,,,,,,,Bypass,,,,,,,,,,,,,,,NOT_RUN,,
+M7-05,,,,,,,,,Natural,,,,,,,,,,,,,,,NOT_RUN,,
