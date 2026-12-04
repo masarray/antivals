@@ -75,7 +75,7 @@ def evaluate(delay):
             tracks.append(dict(track=pathlib.PurePosixPath(n).name, samples=len(a), wet_samples=int(m[1]), renderer_faults=int(m[2]), peak=max(map(abs,b)), rms_delta_db=db,
                                bridged_seams=int(seam[1]) if seam else None, phase_refinements=int(seam[2]) if seam else None,
                                severe_locations=severe_locations, worst_windows_db=worst_windows,
-                               event_count=len(events), seam_reasons={key:int(re.search(key+r"=(\d+)",log)[1]) for key in ("seam_generation","seam_grain","seam_read") if key+"=" in log},
+                               event_count=len(events), tail_releases=int(re.search(r"tail_releases=(\d+)",log)[1]) if "tail_releases=" in log else None, seam_reasons={key:int(re.search(key+r"=(\d+)",log)[1]) for key in ("seam_generation","seam_grain","seam_read") if key+"=" in log},
                                anchored_marks=int(re.search(r"anchored_marks=(\d+)",r.stderr.decode())[1]) if "anchored_marks=" in r.stderr.decode() else None,
                                planned_releases=int(re.search(r"planned_releases=(\d+)",r.stderr.decode())[1]) if "planned_releases=" in r.stderr.decode() else None,
                                envelope_grains=int(re.search(r"envelope_grains=(\d+)",r.stderr.decode())[1]) if "envelope_grains=" in r.stderr.decode() else None,
@@ -86,7 +86,7 @@ def evaluate(delay):
                    phase_refinements=sum(t["phase_refinements"] or 0 for t in tracks) if all(t["phase_refinements"] is not None for t in tracks) else None,
                    local_windows=sum(t["local_windows"] for t in tracks),
                    local_dips_below_minus_6db=sum(t["local_dips_below_minus_6db"] for t in tracks))
-    for key in ("anchored_marks","planned_releases","envelope_grains"):
+    for key in ("anchored_marks","planned_releases","envelope_grains","tail_releases"):
         summary[key]=sum(t[key] for t in tracks) if all(t[key] is not None for t in tracks) else None
     summary["seam_reasons"]={key:sum(t["seam_reasons"].get(key,0) for t in tracks) for key in ("seam_generation","seam_grain","seam_read")} if all(t["seam_reasons"] for t in tracks) else None
     summary["severe_locations"]=[dict(track=t["track"],**loc) for t in tracks for loc in t["severe_locations"]]

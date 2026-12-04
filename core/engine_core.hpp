@@ -34,6 +34,7 @@ public:
     [[nodiscard]] std::uint64_t plannedReleases()const noexcept{return renderer_.plannedReleases();}
     [[nodiscard]] std::uint64_t envelopeGrains()const noexcept{return renderer_.envelopeGrains();}
     [[nodiscard]] unsigned lastSeamReason()const noexcept{return renderer_.lastSeamReason();}
+    [[nodiscard]] std::uint64_t tailReleases()const noexcept{return renderer_.tailReleases();}
     [[nodiscard]] const std::array<std::uint64_t,3>& seamReasons()const noexcept{return renderer_.seamReasons();}
     float push(float input)noexcept{return render(input,0,input,false).first;}
     std::pair<float,float> pushStereo(float left,float right)noexcept{

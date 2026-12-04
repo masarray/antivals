@@ -25,6 +25,17 @@ public:
             x[i]=a;aa+=a*a;bb+=b*b;ab+=a*b;
         }
         if(aa<1e-14||bb<1e-14||ab<.975*std::sqrt(aa*bb)||aa/bb<.67||aa/bb>1.5)return false;
+        // Interleaved original PCM checks the cycle model against samples
+        // not used by its FFT. Reject aliased or non-bandlimited cycles,
+        // instead of silently removing breath/sibilant residual energy.
+        double residual=0,midEnergy=0;
+        for(unsigned i=0;i<size;++i){
+            double actual=0;
+            if(!read(source-period+period*(i+.5)/size,actual))return false;
+            const double predicted=.5*(x[i].real()+x[(i+1)&(size-1)].real());
+            residual+=(actual-predicted)*(actual-predicted);midEnergy+=actual*actual;
+        }
+        if(midEnergy<1e-14||residual>.025*midEnergy)return false;
         fft(x,false);
         std::array<double,size/2+1> magnitude{},logmag{};
         double peak=0,total=0,top=0;
@@ -52,16 +63,23 @@ public:
             // excitation has line amplitudes proportional to that spacing.
             // This deterministic gain law is independent of input level,
             // not normalization or dynamic gain control.
-            x[k]*=gain*ratio;x[size-k]=std::conj(x[k]);
+            // Use the conservative lower of constant pulse-area and
+            // constant spectral-power-density laws. Independent of level.
+            x[k]*=gain*std::min(ratio,std::sqrt(ratio));x[size-k]=std::conj(x[k]);
         }
         x[size/2]=0;
         fft(x,true);
         // Reject large excursions rather than limiting/normalizing output.
         double sourcePeak=0,outPeak=0;
-        for(unsigned i=0;i<size;++i){double a=0;if(!read(source-period+period*i/size,a))return false;sourcePeak=std::max(sourcePeak,std::abs(a));outPeak=std::max(outPeak,std::abs(x[i].real()));}
+        // Full-rate peak of the actual completed source cycle, not merely
+        // the 128 grid samples. Bounded by the supported F0 range.
+        for(double p=std::ceil(source-period);p<=source;++p){
+            double a=0;if(!read(p,a))return false;sourcePeak=std::max(sourcePeak,std::abs(a));
+        }
+        for(const auto& v:x)outPeak=std::max(outPeak,std::abs(v.real()));
         // Reject an envelope model whose reconstructed cycle peak is
         // incompatible with the source. No peak clipping or AGC.
-        if(outPeak>1.08*sourcePeak)return false;
+        if(outPeak>sourcePeak)return false;
         for(unsigned i=0;i<size;++i)table[i]=static_cast<float>(x[i].real());
         return true;
     }

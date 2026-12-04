@@ -67,6 +67,18 @@ int main(){
     check(maxEnvelopeRelativeError<=.05,"explicit 5 percent spectral envelope fixture target");
     // The 5% goal remains an explicit qualification metric, not hidden by
     // coarse harmonic-bin resolution or relaxed regression admission.
+    // A correction below 3 cents must not engage wet resynthesis or
+    // alter a transient waveform. Exact dry transparency is intentional.
+    for(int rate:{44100,48000,96000}){
+        RealtimeRenderer r;check(r.prepare(rate,8,true),"near-unity prepare");
+        std::vector<float> x(rate);
+        for(int i=0;i<rate;++i){
+            x[i]=float(.5*std::sin(2*std::numbers::pi*220*i/rate)*(1+.5*std::sin(2*std::numbers::pi*17*i/rate)));
+            const float y=r.push(x[i],220,.998367,true);
+            check(y==(i>=int(r.latency())?x[i-r.latency()]:0),"near-unity exact aligned dry");
+        }
+        check(r.bridgedSeams()==0&&r.mix()==0,"near-unity no seams");
+    }
     // A one-sample analysis interruption forces a generation boundary
     // before the ordinary wet ramp can reach zero. Exercise the actual
     // causal emergency bridge, rather than a test which never reaches it.
