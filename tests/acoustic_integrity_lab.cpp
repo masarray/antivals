@@ -18,7 +18,7 @@ static double amplitude(const std::vector<float>& x,int rate,int start,int count
 int main(){
     // Synthetic source-filter vowel: fixed spectral peaks, variable F0.
     // Harmonic sampling limits formant resolution to one output harmonic.
-    double maxFormantError=0,maxLocalDip=0;std::uint64_t refinements=0;
+    double maxFormantError=0,maxLocalDip=0,maxEnvelopeRelativeError=0;std::uint64_t refinements=0;
     for(int rate:{44100,48000,96000})for(double f0:{110.,180.})for(double ratio:{.94,1.12}){
         RealtimeRenderer r;check(r.prepare(rate,8,true),"Live8 prepare");
         std::vector<float> x(rate),y(rate);double phase=0;
@@ -42,6 +42,16 @@ int main(){
             const double error=std::abs(found-target);
             maxFormantError=std::max(maxFormantError,error);
             check(error<=shifted*1.5,"spectral peak remains within 1.5 output harmonics");
+            // Quadratic interpolation in log harmonic amplitude gives an
+            // exploratory continuous spectral-envelope peak estimate.
+            const double lo=amplitude(y,rate,rate/2,rate/4,found-shifted);
+            const double hi=amplitude(y,rate,rate/2,rate/4,found+shifted);
+            const double a=std::log(std::max(lo,1e-12)),b=std::log(std::max(best,1e-12)),c=std::log(std::max(hi,1e-12));
+            const double den=a-2*b+c;
+            const double offset=den< -1e-9?std::clamp(.5*(a-c)/den,-.5,.5):0;
+            const double estimated=found+offset*shifted;
+            maxEnvelopeRelativeError=std::max(maxEnvelopeRelativeError,std::abs(estimated-target)/target);
+            std::cout<<"envelope_rate="<<rate<<" f0="<<f0<<" ratio="<<ratio<<" target_hz="<<target<<" estimate_hz="<<estimated<<'\n';
         }
         for(int i=rate/2;i+rate/50<rate;i+=rate/50){
             double a=0,b=0;
@@ -51,7 +61,29 @@ int main(){
         check(r.faults()==0&&r.mix()>.95,"vowel coverage/bounds");
         refinements+=r.phaseRefinements();
     }
-    std::cout<<"vowel_cases=12 max_spectral_peak_error_hz="<<maxFormantError<<" max_local_dip_db="<<maxLocalDip<<" phase_refinements="<<refinements<<'\n';
+    std::cout<<"vowel_cases=12 max_spectral_peak_error_hz="<<maxFormantError<<" max_local_dip_db="<<maxLocalDip<<" phase_refinements="<<refinements<<" max_envelope_relative_error="<<maxEnvelopeRelativeError<<'\n';
+    check(maxLocalDip<3,"steady vowel local level");
+    // A one-sample analysis interruption forces a generation boundary
+    // before the ordinary wet ramp can reach zero. Exercise the actual
+    // causal emergency bridge, rather than a test which never reaches it.
+    unsigned totalForcedSeams=0;
+    for(int rate:{44100,48000,96000}){
+        RealtimeRenderer r,loud;check(r.prepare(rate,8,true)&&loud.prepare(rate,8,true),"causal seam prepare");
+        float last=0;unsigned seams=0;double maxGain=0,maxPeak=0;
+        for(int i=0;i<rate*2;++i){
+            const double p=2*std::numbers::pi*220*i/rate;
+            const float x=float(.5*std::sin(p)+.15*std::sin(2*p)+.08*std::sin(3*p));
+            const bool v=i%(rate/7)!=0;const auto before=r.bridgedSeams();
+            const float y=r.push(x,220,.94,v),z=loud.push(4*x,220,.94,v);
+            if(r.bridgedSeams()!=before){++seams;check(y==last,"causal seam entry continuity");}
+            maxGain=std::max(maxGain,std::abs(double(z)-4*y));maxPeak=std::max(maxPeak,std::abs(double(z)));last=y;
+            check(std::isfinite(y)&&std::isfinite(z),"causal seam finite");
+        }
+        check(seams>0&&maxGain<1e-6&&maxPeak<=2.920001&&r.faults()==0&&loud.faults()==0,"forced causal seams");
+        totalForcedSeams+=seams;
+        std::cout<<"forced_causal_rate="<<rate<<" seams="<<seams<<" gain_delta="<<maxGain<<" peak="<<maxPeak<<'\n';
+    }
+    std::cout<<"total_forced_causal_seams="<<totalForcedSeams<<'\n';
     // Dynamic ratio, voicing loss and linked stereo guide: identical source
     // schedule for both channels, no gain-dependent selection or added delay.
     for(int rate:{44100,48000,96000}){

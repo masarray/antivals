@@ -67,6 +67,15 @@ jobs:
           curl --fail --location --retry 2 --max-time 120 'https://zenodo.org/record/5578807/files/vocadito.zip?download=1' -o "$RUNNER_TEMP/vocadito.zip"
           python3 tools/corpus_eval.py "$RUNNER_TEMP/vocadito.zip" ./build/pitch_trace corpus-report.json
           python3 tools/render_corpus.py "$RUNNER_TEMP/vocadito.zip" ./build/render_pcm render-report.json
+      - name: Paired M6B acoustic baseline comparison
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/antivals-m6b-base" 3bc05d52b40b90be5cb0d00a6f02eedf73af76e5
+          cmake -S "$RUNNER_TEMP/antivals-m6b-base" -B "$RUNNER_TEMP/antivals-m6b-base/build" -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/antivals-m6b-base/build" --target render_pcm --parallel 2
+          python3 tools/render_corpus.py "$RUNNER_TEMP/vocadito.zip" "$RUNNER_TEMP/antivals-m6b-base/build/render_pcm" m6b-render-report.json 8
+          python3 tools/compare_acoustic.py m6b-render-report.json render-report.json paired-acoustic-report.json
       - name: Upload real vocal metrics
         if: runner.os == 'Linux'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -75,6 +84,8 @@ jobs:
           path: |
             corpus-report.json
             render-report.json
+            m6b-render-report.json
+            paired-acoustic-report.json
           retention-days: 14
           if-no-files-found: error
   sanitizers:
