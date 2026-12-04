@@ -12,6 +12,7 @@ public:
         if(fault){reset();return {};}
         const auto agreed=agreedPitch(primary);
         if(agreed.voiced){
+            conflictFrames_=0;
             if(locked_){
                 const double delta=cents(agreed.hz,last_.hz);
                 const double octave=std::round(delta/1200);
@@ -28,6 +29,8 @@ public:
         }
         pending_={};pendingFrames_=0;
         if(!locked_)return miss();
+        // Never sustain an alternative indefinitely without primary consensus.
+        if(++conflictFrames_>8){reset();return {};}
         // A disagreement is recoverable only from measured joint support
         // near the causal trajectory. Never extrapolate pitch into silence.
         PitchEstimate best{};double bestScore=-1;
@@ -57,6 +60,6 @@ private:
         return {};
     }
     PitchEstimate last_{},pending_{};double slope_{};
-    unsigned misses_{},pendingFrames_{};bool locked_{};
+    unsigned misses_{},pendingFrames_{},conflictFrames_{};bool locked_{};
 };
 }

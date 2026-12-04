@@ -9,12 +9,9 @@ enum class PitchGesture : std::uint8_t {Unvoiced,Attack,Held,Vibrato,Transition,
 class GestureTracker {
 public:
     void reset() noexcept {*this=GestureTracker{};}
-    void gap(double dt) noexcept {
-        gap_+=dt;valid_=false;direction_=0;run_=flat_=0;cycles_=0;periodicFor_=0;transition_=false;
-    }
     PitchGesture update(double pitch,double dt) noexcept {
         if(!valid_){
-            valid_=true;last_=turn_=pitch;age_=flat_=run_=half_=0;gap_=0;return PitchGesture::Attack;
+            valid_=true;last_=turn_=pitch;age_=flat_=run_=half_=0;return PitchGesture::Attack;
         }
         age_+=dt;run_+=dt;periodicFor_=std::max(0.,periodicFor_-dt);
         const double step=pitch-last_;
@@ -45,7 +42,7 @@ public:
     }
     [[nodiscard]] double flatTime()const noexcept{return flat_;}
 private:
-    double last_{},turn_{},age_{},run_{},flat_{},half_{},periodicFor_{},gap_{};
+    double last_{},turn_{},age_{},run_{},flat_{},half_{},periodicFor_{};
     int direction_{};unsigned cycles_{};bool valid_{},transition_{};
 };
 }

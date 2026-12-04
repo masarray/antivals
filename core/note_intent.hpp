@@ -41,7 +41,7 @@ public:
         const bool valid=pitch.voiced&&std::isfinite(m)&&m>=0&&m<=127&&std::isfinite(pitch.periodicity)&&pitch.periodicity>=.8&&pitch.periodicity<=1;
         if(!valid){
             priorValid_=false;pending_=false;challenger_=-1;challengeAge_=0;
-            gap_+=dt;gesture_.gap(dt);gestureAge_=0;
+            gap_+=dt;gesture_.reset();gestureAge_=0;
             // Keep only musical memory for a brief ambiguous observation.
             // Returning unvoiced immediately never invents pitch or wet audio.
             if(!persistent||gap_>.015000001){active_=false;age_=command_=0;clearIdentity();}
@@ -77,7 +77,7 @@ public:
             std::clamp((m-previous)*lead*.001/dt,-.20,.20):0;
         const bool stabilizedHard=lead>0&&cfg.get(ParameterId::Stabilizer)>0;
         auto target=chooseTarget(cfg,mode==ExpressionMode::Hard&&!stabilizedHard?m+prediction:center_,midi,guide,epoch,endSample,ttl);
-        bool protectTransition=false;
+        bool protectTransition=false,identityChanged=false;
         if(persistent&&target.target.valid){
             const auto raw=chooseTarget(cfg,m,midi,guide,epoch,endSample,ttl);
             const bool exact=target.source==EffectiveSource::Midi&&cfg.get(ParameterId::ExactMidi)!=0;
@@ -88,7 +88,7 @@ public:
             if(exact){clearIdentity();target=raw;}
             else if(heldNote_<0||heldSource_!=target.source||heldMask_!=mask||heldEpoch_!=contextEpoch||
                     heldMode_!=cfg.get(ParameterId::Source)){
-                clearIdentity();heldNote_=target.target.note;heldSource_=target.source;
+                clearIdentity();identityChanged=true;heldNote_=target.target.note;heldSource_=target.source;
                 heldMask_=mask;heldEpoch_=contextEpoch;heldMode_=cfg.get(ParameterId::Source);
             } else if(raw.target.valid&&raw.target.note!=heldNote_&&
                       std::abs(m-heldNote_)-std::abs(m-raw.target.note)>.30){
@@ -105,14 +105,14 @@ public:
                 const double movingDwell[]={0,.110,.135,.160};
                 const double leapDwell[]={0,.020,.030,.045};
                 const bool leap=std::abs(challenger_-heldNote_)>=3&&std::abs(m-challenger_)<.35;
-                const bool settled=challengeMax_-challengeMin_<=.12&&challengeAge_>=stableDwell[level];
+                const bool settled=gesture!=PitchGesture::Vibrato&&challengeMax_-challengeMin_<=.12&&challengeAge_>=stableDwell[level];
                 const bool sustained=gesture!=PitchGesture::Vibrato&&gesture!=PitchGesture::Transition&&
                     challengeAge_>=movingDwell[level]&&
                     std::abs(center_-heldNote_)-std::abs(center_-challenger_)>.30;
                 const bool landing=gesture!=PitchGesture::Vibrato&&gesture_.flatTime()>=.025&&
                     challengeAge_>=.025&&std::abs(m-challenger_)<.35;
-                if((leap&&challengeAge_>=leapDwell[level]&&challengeMax_-challengeMin_<=.35)||settled||sustained||landing){
-                    heldNote_=challenger_;challenger_=-1;challengeAge_=0;
+                if((leap&&challengeAge_>=leapDwell[level]&&gesture_.flatTime()>=.015&&challengeMax_-challengeMin_<=.35)||settled||sustained||landing){
+                    identityChanged=true;heldNote_=challenger_;challenger_=-1;challengeAge_=0;
                     center_=m;age_=0;
                 }
             }else{challenger_=-1;challengeAge_=0;}
@@ -121,7 +121,7 @@ public:
                 // Do not bend a moving gesture back toward the old note.
                 // Keep the prior detune offset, then gently release on a
                 // long glide. Explicit target authority bypasses protection.
-                protectTransition=challenger_>=0&&gesture==PitchGesture::Transition;
+                protectTransition=!identityChanged&&gesture==PitchGesture::Transition;
             }
         }
         if(!target.target.valid){clearIdentity();command_=0;return {m,center_,100*(m-center_),0,1,target,true,0,gesture};}
@@ -142,7 +142,7 @@ public:
         if(protectTransition)desired=gestureAge_<=.120?command_:0;
         const double speed=protectTransition?std::max(.060,effective/1000):effective/1000;
         command_+=(desired-command_)*(speed==0?1:-std::expm1(-dt/speed));
-        return {m,center_,100*(m-center_),command_,std::exp2(command_/1200),target,true,effective,gesture};
+        return {m,center_,100*(m-center_),command_,std::exp2(command_/1200),target,true,speed*1000,gesture};
     }
 private:
     void clearIdentity() noexcept {

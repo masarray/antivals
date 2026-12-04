@@ -23,6 +23,10 @@ int main(){
     check(tracker.update(both(220),none).voiced,"reacquisition");
     check(!tracker.update(both(220),h,true).voiced,"fault reset");
     check(!tracker.update({p(440),p(220)},h).voiced,"fault clears continuity");
+    check(tracker.update(both(220),h).voiced,"new consensus");
+    for(int i=0;i<8;++i)check(tracker.update({p(440),p(220)},h).voiced,"bounded alternate support");
+    check(!tracker.update({p(440),p(220)},h).voiced,"persistent conflict expires");
+    check(!tracker.update({p(440),p(220)},h).voiced,"no indefinite subharmonic lock");
     Config c;c.set(ParameterId::Amount,100);c.set(ParameterId::Speed,45);c.set(ParameterId::Sustain,0);
     NoteIntent n;n.prepare(48000);MidiTargets midi;std::uint64_t frame=0;
     auto step=[&](double m){return n.update(p(midiToHz(m)),++frame*240,c,midi);};
@@ -40,6 +44,17 @@ int main(){
     auto landed=step(72.15);
     std::cout<<"glide_transition_frames="<<protectedFrames<<" max_command_deviation_cents="<<maxOldPull<<" landing_note="<<landed.target.target.note<<'\n';
     check(protectedFrames>5&&maxOldPull<85&&landed.target.target.note==72,"glide protected and lands");
+    n.reset();frame=0;for(int i=0;i<100;++i)step(69.2);
+    unsigned intermediate=0;double maxSlideCommand=0;
+    for(int i=1;i<=70;++i){
+        auto o=step(69.2+7.*i/70);
+        intermediate+=o.target.target.note!=69;
+        maxSlideCommand=std::max(maxSlideCommand,std::abs(o.correctionCents));
+    }
+    int settle=-1;
+    for(int i=1;i<=15;++i)if(step(76.2).target.target.note==76&&settle<0)settle=i;
+    std::cout<<"long_glide_intermediate_targets="<<intermediate<<" max_correction_cents="<<maxSlideCommand<<" landing_ms="<<settle*5<<'\n';
+    check(intermediate==0&&maxSlideCommand<60&&settle>0&&settle<=8,"long glide no intermediate capture");
     n.reset();frame=0;for(int i=0;i<100;++i)step(69);
     int periodic=0;
     for(int i=1;i<=600;++i){

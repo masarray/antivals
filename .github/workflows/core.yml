@@ -18,6 +18,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+          fetch-depth: 0
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build --config Release --parallel 2
       - run: ctest --test-dir build -C Release --timeout 60 --output-on-failure -V
@@ -26,6 +27,19 @@ jobs:
         shell: pwsh
         run: |
           & build/Release/engine_perf.exe | Tee-Object -FilePath build/Release/engine-perf.csv
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Paired Live8 baseline and candidate CPU benchmark
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $baseline = "$env:RUNNER_TEMP/antivals-live8-base"
+          git worktree add --detach $baseline 2a8db157418895da8beb3053d55c0753d33ad1c0
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake -S $baseline -B "$baseline/build" -DCMAKE_BUILD_TYPE=Release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build "$baseline/build" --config Release --target engine_perf --parallel 2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tools/compare_perf.py "$baseline/build/Release/engine_perf.exe" "build/Release/engine_perf.exe" "build/Release/paired-engine-perf.json"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Windows diagnostic manifest
         if: runner.os == 'Windows'
@@ -42,6 +56,7 @@ jobs:
             build/Release/*.exe
             build/Release/revision.txt
             build/Release/engine-perf.csv
+            build/Release/paired-engine-perf.json
             build/Release/sha256.txt
           retention-days: 14
           if-no-files-found: error
