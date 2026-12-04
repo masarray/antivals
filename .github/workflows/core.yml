@@ -41,6 +41,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python tools/compare_perf.py "$baseline/build/Release/engine_perf.exe" "build/Release/engine_perf.exe" "build/Release/paired-engine-perf.json"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item tools/acoustic_perf.cpp "$baseline/tools/acoustic_perf.cpp"
+          Add-Content "$baseline/CMakeLists.txt" "`nadd_executable(acoustic_perf tools/acoustic_perf.cpp)`ntarget_link_libraries(acoustic_perf PRIVATE antivals_core)"
+          cmake -S $baseline -B "$baseline/build" -DCMAKE_BUILD_TYPE=Release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build "$baseline/build" --config Release --target acoustic_perf --parallel 2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tools/compare_dense_perf.py "$baseline/build/Release/acoustic_perf.exe" "build/Release/acoustic_perf.exe" "build/Release/paired-dense-perf.json"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Windows diagnostic manifest
         if: runner.os == 'Windows'
         shell: pwsh
@@ -57,6 +65,7 @@ jobs:
             build/Release/revision.txt
             build/Release/engine-perf.csv
             build/Release/paired-engine-perf.json
+            build/Release/paired-dense-perf.json
             build/Release/sha256.txt
           retention-days: 14
           if-no-files-found: error

@@ -67,6 +67,40 @@ int main(){
     check(maxEnvelopeRelativeError<=.05,"explicit 5 percent spectral envelope fixture target");
     // The 5% goal remains an explicit qualification metric, not hidden by
     // coarse harmonic-bin resolution or relaxed regression admission.
+    // Measured waveform phase recurrence on a known periodic reference,
+    // not an EGG-validated glottal closure claim.
+    for(int rate:{44100,48000,96000}){
+        RealtimeRenderer r;check(r.prepare(rate,8,true),"mark prepare");
+        const double period=rate/220.;double previous=-1,maxIntervalError=0;unsigned intervals=0;
+        auto seen=r.anchoredMarks();
+        for(int i=0;i<rate;++i){
+            const float x=float(.5*std::sin(2*std::numbers::pi*220*i/rate));
+            r.push(x,220,.94,true);
+            if(r.anchoredMarks()!=seen){
+                const double m=r.lastMeasuredMark();
+                if(previous>=0&&i>rate/5){maxIntervalError=std::max(maxIntervalError,std::abs((m-previous)/period-1));++intervals;}
+                previous=m;seen=r.anchoredMarks();
+            }
+        }
+        check(intervals>150&&maxIntervalError<.03,"measured mark recurrence");
+        std::cout<<"mark_rate="<<rate<<" intervals="<<intervals<<" max_period_relative_error="<<maxIntervalError<<'\n';
+    }
+    // The actual envelope path must preserve proportional linked channels,
+    // not merely a sparse tone which never enters the spectral model.
+    for(int rate:{44100,48000,96000}){
+        RealtimeRenderer l,r;check(l.prepare(rate,8,true)&&r.prepare(rate,8,true),"dense stereo prepare");
+        std::array<double,48> w{};double sum=0;
+        for(unsigned k=1;k<w.size();++k){const double f=k*180.;w[k]=.5*std::exp(-.5*std::pow((f-700)/140,2))+.35*std::exp(-.5*std::pow((f-1900)/210,2));sum+=w[k];}
+        double maxDelta=0;
+        for(int i=0;i<rate;++i){
+            double v=0;const double p=2*std::numbers::pi*180*i/rate;
+            for(unsigned k=1;k<w.size();++k)v+=w[k]*std::sin(k*p);
+            const float x=float(.7*v/sum),y=l.pushLinked(x,x,180,1.12,true),z=r.pushLinked(-2*x,x,180,1.12,true);
+            maxDelta=std::max(maxDelta,std::abs(double(z)+2*y));
+        }
+        check(l.envelopeGrains()>0&&l.envelopeGrains()==r.envelopeGrains()&&maxDelta<1e-6&&l.faults()==0&&r.faults()==0,"active dense linked stereo");
+        std::cout<<"dense_stereo_rate="<<rate<<" envelope_grains="<<l.envelopeGrains()<<" delta="<<maxDelta<<'\n';
+    }
     // A correction below 3 cents must not engage wet resynthesis or
     // alter a transient waveform. Exact dry transparency is intentional.
     for(int rate:{44100,48000,96000}){

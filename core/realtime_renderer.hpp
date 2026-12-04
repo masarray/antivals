@@ -33,6 +33,7 @@ public:
     [[nodiscard]] std::uint64_t historicalGrains()const noexcept{return historicalGrains_;}
     [[nodiscard]] std::uint64_t phaseRefinements()const noexcept{return refinements_;}
     [[nodiscard]] std::uint64_t anchoredMarks()const noexcept{return anchoredMarks_;}
+    [[nodiscard]] double lastMeasuredMark()const noexcept{return lastMark_;}
     [[nodiscard]] std::uint64_t plannedReleases()const noexcept{return plannedReleases_;}
     [[nodiscard]] std::uint64_t envelopeGrains()const noexcept{return envelopeGrains_;}
     [[nodiscard]] unsigned lastSeamReason()const noexcept{return lastSeamReason_;}
