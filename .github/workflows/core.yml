@@ -1,0 +1,198 @@
+name: Core qualification
+on:
+  push:
+    branches: ['dev/**']
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  core:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build --config Release --parallel 2
+      - run: ctest --test-dir build -C Release --timeout 60 --output-on-failure -V
+      - name: Core deadline benchmark (shared runner, not hardware qualification)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          & build/Release/engine_perf.exe | Tee-Object -FilePath build/Release/engine-perf.csv
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Paired Live8 baseline and candidate CPU benchmark
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $baseline = "$env:RUNNER_TEMP/antivals-live8-base"
+          git worktree add --detach $baseline 2a8db157418895da8beb3053d55c0753d33ad1c0
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake -S $baseline -B "$baseline/build" -DCMAKE_BUILD_TYPE=Release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build "$baseline/build" --config Release --target engine_perf --parallel 2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tools/compare_perf.py "$baseline/build/Release/engine_perf.exe" "build/Release/engine_perf.exe" "build/Release/paired-engine-perf.json"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item tools/acoustic_perf.cpp "$baseline/tools/acoustic_perf.cpp"
+          Add-Content "$baseline/CMakeLists.txt" "`nadd_executable(acoustic_perf tools/acoustic_perf.cpp)`ntarget_link_libraries(acoustic_perf PRIVATE antivals_core)"
+          cmake -S $baseline -B "$baseline/build" -DCMAKE_BUILD_TYPE=Release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build "$baseline/build" --config Release --target acoustic_perf --parallel 2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tools/compare_dense_perf.py "$baseline/build/Release/acoustic_perf.exe" "build/Release/acoustic_perf.exe" "build/Release/paired-dense-perf.json"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Windows diagnostic manifest
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:GITHUB_SHA | Set-Content build/Release/revision.txt
+          Get-FileHash build/Release/*.exe -Algorithm SHA256 | ForEach-Object { "$($_.Hash)  $(Split-Path $_.Path -Leaf)" } | Set-Content build/Release/sha256.txt
+      - name: Upload Windows core diagnostics (not VST3)
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: AntiVals-Windows-Core-Diagnostics
+          path: |
+            build/Release/*.exe
+            build/Release/revision.txt
+            build/Release/engine-perf.csv
+            build/Release/paired-engine-perf.json
+            build/Release/paired-dense-perf.json
+            build/Release/sha256.txt
+          retention-days: 14
+          if-no-files-found: error
+      - name: Enforce standard and active dense CPU admission
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: python tools/qualify_acoustic.py cpu build/Release/paired-engine-perf.json build/Release/paired-dense-perf.json
+      - name: Vocadito real vocal benchmark
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          curl --fail --location --retry 2 --max-time 120 'https://zenodo.org/record/5578807/files/vocadito.zip?download=1' -o "$RUNNER_TEMP/vocadito.zip"
+          python3 tools/corpus_eval.py "$RUNNER_TEMP/vocadito.zip" ./build/pitch_trace corpus-report.json
+          python3 tools/render_corpus.py "$RUNNER_TEMP/vocadito.zip" ./build/render_pcm render-report.json
+      - name: Paired M6C acoustic baseline comparison
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/antivals-m6b-base" 0279d3128779d105e86a1f5f76bdcdeae8c43d2c
+          cmake -S "$RUNNER_TEMP/antivals-m6b-base" -B "$RUNNER_TEMP/antivals-m6b-base/build" -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/antivals-m6b-base/build" --target render_pcm --parallel 2
+          python3 tools/render_corpus.py "$RUNNER_TEMP/vocadito.zip" "$RUNNER_TEMP/antivals-m6b-base/build/render_pcm" m6b-render-report.json 8
+          python3 tools/compare_acoustic.py m6b-render-report.json render-report.json paired-acoustic-report.json
+      - name: Upload real vocal metrics
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: AntiVals-Vocadito-Report
+          path: |
+            corpus-report.json
+            render-report.json
+            m6b-render-report.json
+            paired-acoustic-report.json
+          retention-days: 14
+          if-no-files-found: error
+      - name: Enforce paired real-vocal signal integrity
+        if: runner.os == 'Linux'
+        shell: bash
+        run: python3 tools/qualify_acoustic.py corpus render-report.json paired-acoustic-report.json
+  sanitizers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: cmake -S . -B build-san -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_COMPILER=clang++ "-DCMAKE_CXX_FLAGS=-fsanitize=address,undefined -fno-omit-frame-pointer"
+      - run: cmake --build build-san --parallel 2
+      - run: ctest --test-dir build-san --timeout 60 --output-on-failure -V
+        env:
+          ASAN_OPTIONS: detect_leaks=1
+  vst3-audition:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Fetch pinned MIT SDK
+        shell: pwsh
+        run: |
+          git clone --depth 1 --branch v3.8.0_build_66 https://github.com/steinbergmedia/vst3sdk.git sdk
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((git -C sdk rev-parse HEAD) -ne '9fad9770f2ae8542ab1a548a68c1ad1ac690abe0') { throw 'SDK pin mismatch' }
+          git -C sdk submodule update --init --recursive base cmake pluginterfaces public.sdk
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build SVG-derived UI assets
+        shell: pwsh
+        run: |
+          npm install --prefix build-assets --no-save --ignore-scripts --no-audit --no-fund @resvg/resvg-js@2.6.2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tools/build_ui_assets.py assets/ui/AntiVals-ui.svg build-plugin/ui-assets
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node tools/rasterize_ui.cjs build-plugin/ui-assets build-assets
+      - name: Configure audition VST3
+        shell: pwsh
+        run: cmake -S plugin -B build-plugin -A x64 "-DANTIVALS_VST3_SDK=$PWD/sdk"
+      - name: Build audition and SDK validator
+        run: cmake --build build-plugin --config Release --target AntiValsAudition validator ui_render_test host_smoke --parallel 2
+      - name: Validate compiled VST3 independently of MSBuild
+        shell: pwsh
+        run: |
+          $bundle = Get-Item build-plugin/VST3/Release/AntiVals-Audition.vst3
+          $validator = Get-Item build-plugin/bin/Release/validator.exe
+          $process = Start-Process -FilePath $validator.FullName -ArgumentList ('"' + $bundle.FullName + '"') -Wait -PassThru -NoNewWindow -RedirectStandardOutput validator-out.txt -RedirectStandardError validator-err.txt
+          $log = (Get-Content validator-out.txt -Raw) + [Environment]::NewLine + (Get-Content validator-err.txt -Raw)
+          $log | Write-Output
+          if ($process.ExitCode -ne 0) { throw "Validator exit code $($process.ExitCode)" }
+          if ($log -notmatch 'Result:\s+47 tests passed, 0 tests failed') { throw 'Validator summary mismatch' }
+          $errors = @($log -split "\r?\n" | Where-Object { $_ -match '(?i)\berror\b' })
+          $allowed = '^\s*(?:Error:\s*)?IAudioProcessor::setupProcessing \(\.\.\) failed for samplerate (22050\.000|32000\.000|88200\.000|192000\.000|384000\.000|1234\.568|12345\.678|123456\.780|1234567\.800) Hz!\s*$'
+          $unexpected = @($errors | Where-Object { $_ -notmatch $allowed })
+          if ($unexpected.Count -gt 0) { throw "Unexpected validator errors: $($unexpected -join '; ')" }
+          $log | Set-Content validator-report.txt
+      - name: Native renderer snapshots
+        shell: pwsh
+        run: |
+          $exe = @(Get-ChildItem build-plugin -Recurse -File -Filter ui_render_test.exe)
+          if ($exe.Count -ne 1) { throw 'Native renderer smoke executable not found' }
+          & $exe[0].FullName
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Loaded binary host and native editor lifecycle smoke
+        shell: pwsh
+        run: |
+          $exe = @(Get-ChildItem build-plugin -Recurse -File -Filter host_smoke.exe)
+          if ($exe.Count -ne 1) { throw 'Host smoke executable not found' }
+          $bundle = Get-Item build-plugin/VST3/Release/AntiVals-Audition.vst3
+          & $exe[0].FullName $bundle.FullName | Tee-Object -FilePath host-smoke.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Package verified audition bundle
+        shell: pwsh
+        run: |
+          $bundles = @(Get-ChildItem build-plugin -Recurse -Directory -Filter 'AntiVals-Audition.vst3')
+          if ($bundles.Count -ne 1) { throw "Expected one VST3 bundle, found $($bundles.Count)" }
+          New-Item -ItemType Directory -Path stage | Out-Null
+          Copy-Item $bundles[0].FullName stage -Recurse
+          Copy-Item sdk/LICENSE.txt stage/Steinberg-SDK-LICENSE.txt
+          Copy-Item plugin/README.md stage/AUDITION-README.md
+          Copy-Item validator-report.txt stage/validator-report.txt
+          Copy-Item host-smoke.txt stage/host-smoke.txt
+          Copy-Item ui-*.png stage/
+          $env:GITHUB_SHA | Set-Content stage/revision.txt
+          Get-ChildItem stage -Recurse -File | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash)  $($_.Path.Substring($PWD.Path.Length+7))" } | Set-Content stage/sha256.txt
+      - name: Upload Windows audition VST3 (not release)
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: AntiVals-Windows-VST3-Audition
+          path: stage/
+          retention-days: 14
+          if-no-files-found: error
