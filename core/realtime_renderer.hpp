@@ -16,7 +16,11 @@ public:
     bool prepare(double rate,double delayMs=32,bool causalHistory=false) noexcept {
         ready_=(rate==44100||rate==48000||rate==96000)&&std::isfinite(delayMs)&&delayMs>=5&&delayMs<=32;
         rate_=ready_?rate:0;delay_=ready_?static_cast<unsigned>(std::ceil(delayMs*.001*rate)):0;
-        causalHistory_=causalHistory;envelope_.prepare();ratioAlpha_=ready_?-std::expm1(-1/(.001*rate_)):0;reset();return ready_;
+        causalHistory_=causalHistory;envelope_.prepare();ratioAlpha_=ready_?-std::expm1(-1/(.001*rate_)):0;
+        releaseSamples_=ready_?std::min(delay_,static_cast<unsigned>(std::ceil(.003*rate_))):0;
+        mixStep_=ready_?1/(.003*rate_):0;primeSamples_=ready_?static_cast<unsigned>(std::ceil(rate_/70)):0;
+        for(unsigned i=0;i<=windowSize;++i)window_[i]=.5-.5*std::cos(std::numbers::pi*i/windowSize);
+        reset();return ready_;
     }
     void reset() noexcept {
         samples_.fill(0);rightSamples_.fill(0);control_.fill(0);reference_.fill(0);clock_=0;epochCount_=0;phase_=0;generation_=0;
@@ -94,7 +98,8 @@ private:
         // 47-bit voiced generation + wet-request bit + 16-bit ratio.
         // At 200 generations/s wrap takes >22,000 years. Unity/bypass
         // must not be confused with loss of acoustic generation.
-        const auto encoded=static_cast<std::uint16_t>(std::lround((smoothRatio_-1)*65536)+32768);
+        const double scaled=(smoothRatio_-1)*65536;
+        const auto encoded=static_cast<std::uint16_t>(static_cast<int>(scaled+(scaled>=0?.5:-.5))+32768);
         // Near-unity hysteresis acts on correction demand, not PCM level.
         // Never sustain a partial dry/wet blend: different phases can
         // cancel over a long held note even when the pitch shift is tiny.
@@ -127,7 +132,7 @@ private:
             else return fallback<Stereo>(dry,dryR,0);
         }
         // Prime enough source history before any two-grain interpolation.
-        if(!active_&&desired&&desired!=releaseGeneration_&&n>=modeStart_&&n>=static_cast<std::uint64_t>(std::ceil(rate_/70))){
+        if(!active_&&desired&&desired!=releaseGeneration_&&n>=modeStart_&&n>=primeSamples_){
             active_=makeGrain<Stereo>(double(n),desired,left_,double(n),t,timelineRatio,nullptr)&&
                 makeGrain<Stereo>(left_.center+left_.period/left_.ratio,desired,right_,double(n),t,timelineRatio,&left_);
         }
@@ -151,7 +156,7 @@ private:
         // The declared audio delay already exposes the next 3ms of control
         // history. Pre-release the outgoing generation before its boundary.
         // No extra audio delay and no future PCM access.
-        const auto release=std::min(delay_,static_cast<unsigned>(std::ceil(.003*rate_)));
+        const auto release=releaseSamples_;
         if(causalHistory_&&wetAvailable&&desired==left_.generation&&release){
             const auto ahead=(control_[(n+release)&mask]>>17);
             if(ahead!=desired&&releaseGeneration_!=desired){
@@ -160,14 +165,18 @@ private:
         }
         const bool releasing=causalHistory_&&releaseGeneration_==desired&&n<=releaseDeadline_;
         const double target=wetAvailable&&desired==left_.generation&&!releasing?1:0;
-        const double step=1/(.003*rate_);
+        const double step=mixStep_;
         mix_+=std::clamp(target-mix_,-step,step);
         if(!wetAvailable)return fallback<Stereo>(dry,dryR,1);
         if(mix_<=0){active_=false;actualRatio_=1;hadWet_=false;return emit<Stereo>(dry,dryR);}
         const double u=(double(n)-left_.center)/(right_.center-left_.center);
-        const double w=.5-.5*std::cos(std::numbers::pi*u);
+        // Linear interpolation of a prepared raised-cosine table has
+        // maximum absolute interpolation error <= pi^2/(16*N^2).
+        const double p=u*windowSize;const auto wi=std::min(windowSize-1,static_cast<unsigned>(p));
+        const double w=window_[wi]+(window_[wi+1]-window_[wi])*(p-wi);
+        const auto ix=HarmonicEnvelope::index(u);
         double a=0,b=0,ar=0,br=0;
-        if(!grainSample<Stereo>(left_,n,t,u,a,ar)||!grainSample<Stereo>(right_,n,t,u,b,br)){
+        if(!grainSample<Stereo>(left_,n,t,ix,a,ar)||!grainSample<Stereo>(right_,n,t,ix,b,br)){
             ++faults_;return fallback<Stereo>(dry,dryR,2);
         }
         actualRatio_=left_.ratio;
@@ -466,10 +475,10 @@ private:
         return true;
     }
     template<bool Stereo>
-    bool grainSample(const Grain& g,std::uint64_t n,std::uint64_t now,double u,double& a,double& ar)const noexcept {
+    bool grainSample(const Grain& g,std::uint64_t n,std::uint64_t now,HarmonicEnvelope::Index ix,double& a,double& ar)const noexcept {
         if(g.envelopeValid){
-            a=HarmonicEnvelope::sample(g.table,u);
-            if constexpr(Stereo)ar=HarmonicEnvelope::sample(g.tableR,u);
+            a=HarmonicEnvelope::sampleAt(g.table,ix);
+            if constexpr(Stereo)ar=HarmonicEnvelope::sampleAt(g.tableR,ix);
             return true;
         }
         const double pos=g.source+double(n)-g.center;
@@ -501,5 +510,8 @@ private:
     float rightLast_{},rightPrevious_{},rightBridgeStart_{};
     double rightBridgeSlope_{},rightBridgePeak_{};
     bool stereoMode_{};std::uint64_t modeStart_{},sharedModels_{},dualModels_{};
+    static constexpr unsigned windowSize=1024;
+    std::array<double,windowSize+1> window_{};
+    unsigned releaseSamples_{},primeSamples_{};double mixStep_{};
 };
 }

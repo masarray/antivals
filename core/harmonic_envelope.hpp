@@ -28,16 +28,20 @@ public:
         }
         if(aa<1e-14||bb<1e-14||ab<.975*std::sqrt(aa*bb)||aa/bb<.67||aa/bb>1.5)return false;
         forward(original,x);
-        std::array<double,size/2+1> magnitude{},logmag{};
+        // Power-domain comparisons are algebraically equivalent to magnitude
+        // tests. Avoid complex hypot/sqrt for every harmonic. Bounded
+        // sanitized PCM and 128 samples keep all squares safely in range.
+        std::array<double,size/2+1> power{},logmag{};
         double peak=0,total=0,top=0;
-        for(unsigned k=1;k<size/2;++k){magnitude[k]=std::abs(x[k]);peak=std::max(peak,magnitude[k]);total+=std::norm(x[k]);if(k>=size/3)top+=std::norm(x[k]);}
-        if(peak<1e-10||total<=0||top>.015*total)return false;
-        unsigned dense=0;
         for(unsigned k=1;k<size/2;++k){
-            dense+=magnitude[k]>.035*peak;
+            const double p=std::norm(x[k]);power[k]=p;peak=std::max(peak,p);total+=p;if(k>=size/3)top+=p;
         }
+        if(peak<1e-20||total<=0||top>.015*total)return false;
+        unsigned dense=0;
+        for(unsigned k=1;k<size/2;++k)dense+=power[k]>(.035*.035)*peak;
         if(dense<5)return false;
-        for(unsigned k=1;k<size/2;++k)logmag[k]=std::log(std::max(magnitude[k],peak*1e-5));
+        const double floorPower=peak*1e-10,logFloor=.5*std::log(floorPower);
+        for(unsigned k=1;k<size/2;++k)logmag[k]=power[k]>floorPower?.5*std::log(power[k]):logFloor;
         // Interleaved original PCM checks the cycle model against samples
         // not used by its FFT. Reject aliased or non-bandlimited cycles,
         // instead of silently removing breath/sibilant residual energy.
@@ -57,7 +61,7 @@ public:
         for(unsigned k=1;k<size/2;++k){
             const double q=k*ratio;
             double gain=1;
-            if(q>=1&&q<=size/2-2&&magnitude[k]>peak*1e-4){
+            if(q>=1&&q<=size/2-2&&power[k]>peak*1e-8){
                 const auto j=static_cast<unsigned>(std::clamp(std::round(q),2.,double(size/2-2)));
                 const double d=q-j,a=logmag[j-1],b=logmag[j],c=logmag[j+1];
                 const double target=b+.5*d*(c-a)+.5*d*d*(a-2*b+c);
@@ -87,9 +91,18 @@ public:
         for(unsigned i=0;i<size;++i)table[i]=static_cast<float>(original[i]);
         return true;
     }
+    struct Index {unsigned i;double fraction;};
+    // Synthesis interval already proves u in [0,1]. Compute the index
+    // once for both grains and channels; no repeat floor/modulo.
+    static Index index(double u) noexcept {
+        const double p=u*size;const auto i=static_cast<unsigned>(p);
+        return {i&(size-1),p-i};
+    }
+    static double sampleAt(const Table& t,Index p) noexcept {
+        return t[p.i]+(t[(p.i+1)&(size-1)]-t[p.i])*p.fraction;
+    }
     static double sample(const Table& t,double phase) noexcept {
-        const double p=(phase-std::floor(phase))*size;const auto i=static_cast<unsigned>(p);
-        return t[i&(size-1)]+(t[(i+1)&(size-1)]-t[i&(size-1)])*(p-i);
+        return sampleAt(t,index(phase-std::floor(phase)));
     }
 private:
     using Complex=std::complex<double>;
