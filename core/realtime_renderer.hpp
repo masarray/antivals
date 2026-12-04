@@ -322,16 +322,26 @@ private:
         if(source<old.modelSource||source-old.modelSource>rate_*.020||
            std::abs(period/old.modelPeriod-1)>.025||std::abs(ratio-old.modelRatio)>.002)return false;
         if(source==old.modelSource&&period==old.modelPeriod&&ratio==old.modelRatio)return true;
-        double aa=0,bb=0,ab=0,diff=0;
+        double aa=0,bb=0,ab=0,diff=0,peak=0;
         for(unsigned j=0;j<24;++j){
             const double u=(j+.5)/24;double a=0,b=0;
             const auto get=[&](double p,double& v){return right?readRight(p,now,v):read(p,now,v);};
             if(!get(old.modelSource-old.modelPeriod+u*old.modelPeriod,a)||
                !get(source-period+u*period,b))return false;
-            aa+=a*a;bb+=b*b;ab+=a*b;diff+=(a-b)*(a-b);
+            aa+=a*a;bb+=b*b;ab+=a*b;diff+=(a-b)*(a-b);peak=std::max(peak,std::abs(b));
         }
-        return aa>1e-14&&bb>1e-14&&ab>=.995*std::sqrt(aa*bb)&&
-               bb>=.96*aa&&bb<=1.04*aa&&diff<=.012*aa;
+        if(!(aa>1e-14&&bb>1e-14&&ab>=.995*std::sqrt(aa*bb)&&
+               bb>=.96*aa&&bb<=1.04*aa&&diff<=.012*aa))return false;
+        // Reuse must satisfy the current source-cycle peak, too. The cheap
+        // sampled lower bound usually suffices; only then scan host PCM.
+        double modelPeak=0;
+        for(float v:right?old.tableR:old.table)modelPeak=std::max(modelPeak,std::abs(double(v)));
+        if(peak>=modelPeak)return true;
+        for(double p=std::ceil(source-period);p<=source;++p){
+            double v=0;if(!(right?readRight(p,now,v):read(p,now,v)))return false;
+            if(std::abs(v)>=modelPeak)return true;
+        }
+        return false;
     }
     // Bounded reference history at hostRate/4 (4096 host samples).
     // Compare a backward-only pre-roll at the overlap entry. The candidate
@@ -449,7 +459,7 @@ private:
         }
         if(peak<1e-9)return false;
         scale=pivotR/pivot;
-        if(std::abs(scale)<1e-6||std::abs(scale)>1e6)return false;
+        if(std::abs(scale)>1e6)return false;
         const double tolerance=otherPeak*2e-7;
         for(auto i=first;i<=last;++i)
             if(std::abs(double(rightSamples_[i&mask])-scale*double(samples_[i&mask]))>tolerance)return false;

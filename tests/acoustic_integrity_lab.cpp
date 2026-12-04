@@ -126,6 +126,40 @@ int main(){
               shared.faults()==0&&independent.faults()==0,"shared schedule and no crosstalk");
         std::cout<<"shared_stereo_rate="<<rate<<" shared_models="<<shared.sharedModels()<<" dual_models="<<shared.dualModels()<<" mono_delta="<<monoDelta<<" stereo_delta="<<maxDelta<<" silent_peak="<<silentPeak<<'\n';
     }
+    // Non-proportional periodic channels: the common scheduler must not
+    // force a single spectral table onto both channels. Swap invariance
+    // with an identical guide exercises actual independent table analysis.
+    for(int rate:{44100,48000,96000}){
+        RealtimeRenderer a,b;
+        check(a.prepare(rate,8,true)&&b.prepare(rate,8,true),"dual spectral prepare");
+        double delta=0,energy=0,difference=0;
+        for(int i=0;i<rate;++i){
+            const double p=2*std::numbers::pi*180*i/rate;double x=0,z=0;
+            for(int k=1;k<=32;++k){
+                const double f=k*180.,w=.5*std::exp(-.5*std::pow((f-700)/140,2))+.35*std::exp(-.5*std::pow((f-1900)/210,2));
+                x+=w*std::sin(k*p);
+                z+=w*(1+.18*std::cos(k*.7))*std::sin(k*p+.15);
+            }
+            const float l=float(.16*x),r=float(.16*z),guide=(l+r)*.5f;
+            const auto y=a.pushStereo(l,r,guide,180,1.12,true),q=b.pushStereo(r,l,guide,180,1.12,true);
+            delta=std::max({delta,std::abs(double(y.first)-q.second),std::abs(double(y.second)-q.first)});
+            if(i>rate/2){energy+=double(y.second)*y.second;difference+=std::pow(double(y.first)-y.second,2);}
+        }
+        check(a.dualModels()>0&&a.sharedModels()==0&&a.dualModels()==b.dualModels()&&delta<2e-6&&energy>1e-5&&difference>1e-5&&
+              a.faults()==0&&b.faults()==0,"independent spectral stereo swap");
+        std::cout<<"dual_stereo_rate="<<rate<<" dual_models="<<a.dualModels()<<" swap_delta="<<delta<<" stereo_difference_energy="<<difference<<'\n';
+    }
+    // Layout reconfiguration must not replay a previous right history.
+    {
+        RealtimeRenderer r;check(r.prepare(48000,8,true),"layout prepare");
+        for(int i=0;i<10000;++i)r.pushStereo(.25f,-.25f,.25f,220,.94,true,true);
+        for(int i=0;i<10000;++i)r.push(.125f,220,.94,true,true);
+        for(unsigned i=0;i<r.latency()+10;++i){
+            const auto y=r.pushStereo(.5f,.375f,.5f,220,.94,true,true);
+            check(y.second==(i<r.latency()?0.f:.375f),"layout right history isolation");
+        }
+        check(r.faults()==0,"layout faults");
+    }
     // A correction below 3 cents must not engage wet resynthesis or
     // alter a transient waveform. Exact dry transparency is intentional.
     for(int rate:{44100,48000,96000}){
