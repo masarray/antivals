@@ -1,0 +1,51 @@
+name: M9 independent professional-vocal qualification
+on:
+  push:
+    branches: ['qualification/m9-professional-vocal']
+permissions:
+  contents: read
+jobs:
+  professional-vocal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify exact qualified M8 core and editor sources
+        run: git diff --exit-code b7aacb173cc86cdea12c67db41c26e16a89bf2d5 -- core model plugin assets CMakeLists.txt tools/render_pcm.cpp
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build --target render_pcm --parallel 2
+      - name: Fetch checksum-pinned professional singer corpus
+        run: |
+          target="$RUNNER_TEMP/VocalSet.zip"
+          # Prior CI received 2.046 GB but discarded it on a ten-minute timeout.
+          # Continue partial bytes across bounded attempts; never accept an
+          # incomplete archive, different archive, or reduced sample coverage.
+          for attempt in $(seq 1 9); do
+            size=$(stat -c %s "$target" 2>/dev/null || echo 0)
+            if [ "$size" = 2077087366 ]; then break; fi
+            if [ "$size" -gt 2077087366 ]; then exit 1; fi
+            set +e
+            curl --fail --location --continue-at - --connect-timeout 30 --max-time 240 --retry 0 --silent --show-error 'https://zenodo.org/records/1193957/files/VocalSet.zip?download=1' -o "$target"
+            rc=$?
+            set -e
+            size=$(stat -c %s "$target" 2>/dev/null || echo 0)
+            echo "VocalSet resume attempt=$attempt bytes=$size curl=$rc"
+            if [ "$size" = 2077087366 ]; then break; fi
+            case "$rc" in 0|18|28|52|55|56) ;; *) exit "$rc";; esac
+          done
+          test "$(stat -c %s "$target")" = 2077087366
+          echo 'c44f60d34b8724b9a6f6d15e0a3158a9  '"$RUNNER_TEMP/VocalSet.zip" | md5sum -c -
+      - name: Evaluate predeclared balanced singer/technique subset
+        run: python3 tools/m7_vocalset.py "$RUNNER_TEMP/VocalSet.zip" ./build/render_pcm m9-professional-vocal.json
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: M9-Professional-Vocal-Report
+          path: m9-professional-vocal.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: Enforce basic signal safety (not perceptual certification)
+        run: python3 tools/m7_vocalset.py --gate m9-professional-vocal.json
+

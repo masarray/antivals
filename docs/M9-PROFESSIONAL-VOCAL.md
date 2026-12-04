@@ -1,0 +1,3 @@
+# M9 independent professional-vocal test
+
+Prior M7 run 47293671023 was cancelled during transfer of VocalSet v1 (2,077,087,366 bytes); no acoustic failure or pass was inferred. M9 resumes partial download instead of restarting, verifies full published MD5 c44f60d34b8724b9a6f6d15e0a3158a9, and retains the predeclared singer/technique selection and basic safety gate from M7 unchanged. No algorithm tuning, no redistribution of audio. Wilkins, Seetharaman, Wahl & Pardo (2018), VocalSet v1, DOI https://doi.org/10.5281/zenodo.1193957, CC BY 4.0. The report measures continuity and levels, not perceptual naturalness or full-register formant accuracy. Source pin b7aacb173cc86cdea12c67db41c26e16a89bf2d5; core/model/plugin/assets/CMake and render_pcm unchanged.
