@@ -409,7 +409,9 @@ private:
                 }catch(...){FillRect(dc,&r,static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));}
             }EndPaint(window,&ps);return 0;}
         case WM_TIMER:self->refresh();return 0;
-        case WM_SETCURSOR:if(LOWORD(l)==HTCLIENT&&self->hoverControl_>=0){SetCursor(LoadCursorW(nullptr,IDC_HAND));return TRUE;}break;
+        case WM_SETCURSOR:if(LOWORD(l)==HTCLIENT){
+            if(self->hoverControl_>=0||self->popupHover_>=0){SetCursor(LoadCursorW(nullptr,IDC_HAND));return TRUE;}
+        }break;
         case WM_LBUTTONDOWN:{auto [x,y]=self->logical(GET_X_LPARAM(l),GET_Y_LPARAM(l));self->pressedControl_=actionAt(x,y);self->pressUntil_=GetTickCount64()+100;self->click(GET_X_LPARAM(l),GET_Y_LPARAM(l));InvalidateRect(window,nullptr,FALSE);return 0;}
         case WM_RBUTTONDOWN:{auto [x,y]=self->logical(GET_X_LPARAM(l),GET_Y_LPARAM(l));const int note=hitKey(x,y);if(note>=0){nativeAudition(self->controller,unsigned(60+note));return 0;}break;}
         case WM_LBUTTONDBLCLK:{auto [x,y]=self->logical(GET_X_LPARAM(l),GET_Y_LPARAM(l));const auto id=dialAt(x,y);if(static_cast<unsigned>(id)){self->beginNumeric(id);return 0;}if(reference.contains(x,y)){self->beginNumeric(ParameterId::Reference);return 0;}break;}
@@ -417,7 +419,9 @@ private:
         case WM_KEYDOWN:if(w==VK_ESCAPE&&self->popupKind_>=0){self->dismiss();return 0;}if(static_cast<unsigned>(self->numericId_)){if(w==VK_ESCAPE)self->endNumeric(false);return 0;}if(GetKeyState(VK_CONTROL)&0x8000){if(w=='Z'||w=='Y'){self->historyAction(w=='Y');return 0;}}break;
         case WM_KILLFOCUS:self->hoverControl_=self->pressedControl_=-1;self->pressUntil_=0;if(self->popupKind_>=0)self->dismiss();self->endNumeric(false);self->tip_=nullptr;break;
         case WM_MOUSELEAVE:self->tip_=nullptr;self->hoverControl_=-1;InvalidateRect(window,nullptr,FALSE);return 0;
-        case WM_MOUSEMOVE:{auto [x,y]=self->logical(GET_X_LPARAM(l),GET_Y_LPARAM(l));self->hoverControl_=self->popupKind_<0?actionAt(x,y):-1;const auto tip=self->tooltip(x,y);if(tip!=self->tip_){self->tip_=tip;self->tipSince_=GetTickCount64();self->tipX_=x;self->tipY_=y;}TRACKMOUSEEVENT track{sizeof(TRACKMOUSEEVENT),TME_LEAVE,window,0};TrackMouseEvent(&track);}if(self->popupKind_>=0){auto [x,y]=self->logical(GET_X_LPARAM(l),GET_Y_LPARAM(l));const int i=self->menuHit(x,y);if(i!=self->popupHover_){self->popupHover_=i;InvalidateRect(window,nullptr,FALSE);}return 0;}if(static_cast<unsigned>(self->drag_)){auto [x,y]=self->logical(GET_X_LPARAM(l),GET_Y_LPARAM(l));(void)x;self->edit(self->drag_,self->dragStart_+(self->dragY_-y)/((w&MK_SHIFT)?1000.:200.),false);}return 0;
+        case WM_MOUSEMOVE:{auto [x,y]=self->logical(GET_X_LPARAM(l),GET_Y_LPARAM(l));self->hoverControl_=self->popupKind_<0?actionAt(x,y):-1;
+            if((self->hoverControl_==2&&!self->workflow().canUndo())||(self->hoverControl_==3&&!self->workflow().canRedo()))self->hoverControl_=-1;
+            const auto tip=self->tooltip(x,y);if(tip!=self->tip_){self->tip_=tip;self->tipSince_=GetTickCount64();self->tipX_=x;self->tipY_=y;}TRACKMOUSEEVENT track{sizeof(TRACKMOUSEEVENT),TME_LEAVE,window,0};TrackMouseEvent(&track);}if(self->popupKind_>=0){auto [x,y]=self->logical(GET_X_LPARAM(l),GET_Y_LPARAM(l));const int i=self->menuHit(x,y);if(i!=self->popupHover_){self->popupHover_=i;InvalidateRect(window,nullptr,FALSE);}return 0;}if(static_cast<unsigned>(self->drag_)){auto [x,y]=self->logical(GET_X_LPARAM(l),GET_Y_LPARAM(l));(void)x;self->edit(self->drag_,self->dragStart_+(self->dragY_-y)/((w&MK_SHIFT)?1000.:200.),false);}return 0;
         case WM_MOUSEWHEEL:{POINT p{GET_X_LPARAM(l),GET_Y_LPARAM(l)};ScreenToClient(window,&p);auto [x,y]=self->logical(p.x,p.y);const auto id=dialAt(x,y);if(static_cast<unsigned>(id)){const double delta=double(GET_WHEEL_DELTA_WPARAM(w))/WHEEL_DELTA;self->edit(id,normalize(id,self->state_.config.get(id)+delta),true);return 0;}if(reference.contains(x,y)){self->edit(ParameterId::Reference,normalize(ParameterId::Reference,self->state_.config.get(ParameterId::Reference)+(GET_WHEEL_DELTA_WPARAM(w)>0?1:-1)),true);return 0;}break;}
         case WM_LBUTTONUP:self->finishDrag();if(GetCapture()==window)ReleaseCapture();return 0;
         case WM_CAPTURECHANGED:self->finishDrag();self->pressedControl_=-1;self->pressUntil_=0;return 0;

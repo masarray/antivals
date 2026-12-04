@@ -105,9 +105,10 @@ int main(){
     edit=stale;edit.set(ParameterId::Bypass,1);check(sessionA.publishEdit(1,stale,edit)==3);
     std::cout<<"session group scope, revisions, local bypass/routing PASS\n";
     UiMotion motionUi;check(actionAt(35,102)==-1&&actionAt(550,102)==-1&&actionAt(280,30)==0);
+    check(actionAt(146,600)==19&&actionAt(84,665)==24&&actionAt(130,520)==15);
     for(int i=0;i<20;++i)motionUi.advance(64,0,-1,-1,.016f);
     check(motionUi.shownNote==64&&motionUi.opacity==1&&motionUi.hover[0]==1);
-    motionUi.advance(-1,-1,0,0,.016f);check(motionUi.shownNote==64&&motionUi.opacity==1&&motionUi.press[0]>0&&motionUi.open==0);
+    motionUi.advance(-1,-1,0,0,.016f);check(motionUi.shownNote==64&&motionUi.opacity==1&&motionUi.press[0]>0&&motionUi.open==0&&motionUi.opening[0]>0);
     motionUi.advance(64,-1,-1,-1,.016f);check(motionUi.shownNote==64&&motionUi.opacity==1);
     for(int i=0;i<20;++i)motionUi.advance(65,-1,-1,-1,.016f);
     check(motionUi.shownNote==65&&motionUi.opacity==1&&motionUi.hover[0]==0);

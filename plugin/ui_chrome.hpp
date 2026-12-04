@@ -21,6 +21,19 @@ inline void chromeFace(Gdiplus::Graphics& g,Rect r,const UiMotion& m,bool select
     Pen shine(Color(byte(35+22*h-24*p),237,226,255),1.f);
     g.DrawLine(&shine,float(r.x+radius),float(r.y+1),float(r.x+r.w-radius),float(r.y+1));
 }
+inline void controlChevron(Gdiplus::Graphics& g,Rect r,const UiMotion& m,bool side=false){
+    using namespace Gdiplus;
+    const int id=actionIndex(r);if(id<0)return;
+    const float t=m.opening[id],hover=m.hover[id];
+    const float angle=(side?-1.570796327f:0.f)+t*(side?1.570796327f:3.141592654f);
+    const float cs=std::cos(angle),sn=std::sin(angle);
+    const float x=float(r.x+r.w-15),y=float(r.y+r.h*.5);
+    PointF points[3];
+    const float px[3]={-4.5f,0.f,4.5f},py[3]={-2.f,2.5f,-2.f};
+    for(int i=0;i<3;++i)points[i]={x+cs*px[i]-sn*py[i],y+sn*px[i]+cs*py[i]};
+    Pen p(Color(255,BYTE(188+42*hover),BYTE(178+38*hover),BYTE(210+35*hover)),1.45f);
+    p.SetStartCap(LineCapRound);p.SetEndCap(LineCapRound);p.SetLineJoin(LineJoinRound);g.DrawLines(&p,points,3);
+}
 inline void actionOverlay(Gdiplus::Graphics& g,Rect r,const UiMotion& m,int radius=7){
     using namespace Gdiplus;const int id=actionIndex(r);if(id<0)return;
     const float hover=m.hover[id],press=m.press[id];const bool open=m.open==id;

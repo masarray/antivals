@@ -60,6 +60,9 @@ for g in (header,setup):
             r.set("fill","url(#aurora-control)");r.set("stroke","#5b5069")
         elif x in (22,526):r.set("fill","#191823")
 
+# Chevron is now native geometry, rotated by the actual popup state.
+remove(header,lambda c:c.tag==tag("path") and c.get("d","") in ("M332 28 L337 33 L342 28","M579 28 L584 33 L589 28"))
+remove(setup,lambda c:c.get("id","").startswith("setup-chevron-"))
 # Compile the approved vector paths, preserving the actual stroke styles.
 ribbon=[]
 wave_group=next(c for c in find(source,"pitch-spectrum") if c.tag==tag("g"))

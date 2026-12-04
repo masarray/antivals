@@ -176,8 +176,16 @@ void Surface::paint(Graphics& g,const EditorState& s)const{
         const auto text=std::wstring(L"Effective ~")+std::to_wstring(s.effectiveSpeedMs)+L" ms";
         label(g,text.c_str(),39,391,200,23,11,accent);
     }
-    for(const auto r:{source,preset,bypass,key,scale,reference,advanced,stabilizer,resetMask})
+    for(const auto r:{source,preset,bypass,key,scale,reference,advanced,resetMask})
         actionOverlay(g,r,s.motion,(r.x==bypass.x||r.x==preset.x)?14:7);
+    for(const auto r:{source,preset,key,scale,reference,advanced})controlChevron(g,r,s.motion,r.x==advanced.x);
+    for(unsigned i=14;i<18;++i)actionOverlay(g,actionRects[i],s.motion,12);
+    // White keys first, black keys last. Overlay only the hovered surface;
+    // no geometry motion or changes to scale mask / actual note detection.
+    {const auto saved=g.Save();g.SetClip(RectF(23.f,638.f,868.f,44.f),CombineModeIntersect);
+    for(unsigned i=24;i<actionRects.size();++i)actionOverlay(g,actionRects[i],s.motion,3);
+    g.Restore(saved);}
+    for(unsigned i=19;i<24;++i)actionOverlay(g,actionRects[i],s.motion,5);
     // One circular radial waveform and its previous poses. Fixed gradient
     // coordinates keep the palette steady while the shape flexes.
     for(int age=int(trailCount)-1;age>=0;--age){
