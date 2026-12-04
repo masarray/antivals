@@ -75,6 +75,9 @@ public:
         const double timelineRatio=1+(double(control_[n&mask]&65535)-32768)/65536;
         // Force-dry authority starts a short ramp only when wet is active.
         // A processor which has never rendered wet remains bit-exact delayed dry.
+        if(releaseGeneration_&&(n>releaseDeadline_||desired!=releaseGeneration_)){
+            releaseGeneration_=0;releaseDeadline_=0;
+        }
         if(bridgeRemaining_)return bridge(dry);
         // No wet data across a newly voiced generation. At seams use a 3ms ramp.
         if(active_&&desired&&desired!=left_.generation){
@@ -82,7 +85,7 @@ public:
             else return fallback(dry);
         }
         // Prime enough source history before any two-grain interpolation.
-        if(!active_&&desired&&n>=static_cast<std::uint64_t>(std::ceil(rate_/70))){
+        if(!active_&&desired&&desired!=releaseGeneration_&&n>=static_cast<std::uint64_t>(std::ceil(rate_/70))){
             active_=makeGrain(double(n),desired,left_,double(n),t,timelineRatio,nullptr)&&
                 makeGrain(left_.center+left_.period/left_.ratio,desired,right_,double(n),t,timelineRatio,&left_);
         }
@@ -175,11 +178,13 @@ private:
         if(causalHistory_&&best>chosen->period*.8)++historicalGrains_;
         g={center,chosen->source,chosen->period,causalHistory_?std::clamp(timelineRatio,.8,1.25):chosen->ratio,generation};
         if(causalHistory_&&generation==generation_){
-            if(desiredSimilarity(g,previous,outputStart,now))++refinements_;
+            // The spectral table is referenced to a cycle landmark, not
+            // the overlap-dependent waveform-alignment offset.
             if(g.source-2*g.period>=double(generationStart_)&&g.period>=rate_/300&&g.period<=rate_/85){
                 g.envelopeValid=envelope_.build(g.source,g.period,g.ratio,[&](double p,double& v){return read(p,now,v);},g.table);
                 if(g.envelopeValid)++envelopeGrains_;
             }
+            if(!g.envelopeValid&&desiredSimilarity(g,previous,outputStart,now))++refinements_;
         }
         return true;
     }
@@ -201,19 +206,51 @@ private:
     double anchorMark(double predicted,double period,std::uint64_t now) noexcept {
         const double center=lastMark_>=0?lastMark_+period:predicted-.5*period;
         const double radius=period*(lastMark_>=0?.13:.23);
-        double best=0,position=center,energy=0;unsigned count=0;
+        if(lastMark_>=0){
+            // Track the same waveform landmark, not just the strongest
+            // slope (which may alternate among harmonics/polarities).
+            const double spacing=std::max(4.,period/16);
+            std::array<double,12> target{};double aa=0;
+            bool valid=true;
+            for(unsigned j=0;j<target.size();++j){
+                if(!refRead(lastMark_-(j+1)*spacing,now,target[j])){valid=false;break;}
+                aa+=target[j]*target[j];
+            }
+            if(valid&&aa>1e-16){
+                auto score=[&](double offset) noexcept {
+                    double bb=0,ab=0;
+                    for(unsigned j=0;j<target.size();++j){
+                        double x=0;if(!refRead(center+offset-(j+1)*spacing,now,x))return -2.;
+                        bb+=x*x;ab+=target[j]*x;
+                    }
+                    return bb>1e-16?ab/std::sqrt(aa*bb):-2.;
+                };
+                double best=score(0),shift=0;
+                // Exact recurrence wins on a stable periodic waveform.
+                if(best<.998)for(int k=-8;k<=8;++k)if(k){
+                    const double d=radius*k/8,s=score(d)-.015*std::abs(k)/8.;
+                    if(s>best){best=s;shift=d;}
+                }
+                const double p=center+shift;
+                if(best>=.83&&p<=predicted&&p>lastMark_+.7*period){
+                    lastMark_=p;++anchoredMarks_;return p;
+                }
+            }
+            lastMark_=-1; // no unbounded propagation of an unverified mark
+        }
+        // Seed from a measured high-slope landmark in completed history.
+        const double seed=predicted-.5*period;
+        double best=0,position=seed,energy=0;unsigned count=0;
         for(int k=-8;k<=8;++k){
-            const double p=center+radius*k/8;double a=0,b=0;
+            const double p=seed+period*.23*k/8;double a=0,b=0;
             if(!refRead(p-2,now,a)||!refRead(p+2,now,b))continue;
             const double slope=std::abs(b-a);energy+=slope*slope;++count;
             const double score=slope*(1-.12*std::abs(k)/8.);
             if(score>best){best=score;position=p;}
         }
-        if(count>=9&&energy>1e-18&&best>=.8*std::sqrt(energy/count)&&
-           position>=double(generationStart_)&&(lastMark_<0||position>lastMark_+.7*period)){
+        if(count>=9&&energy>1e-18&&best>=.8*std::sqrt(energy/count)&&position>=double(generationStart_)){
             lastMark_=position;++anchoredMarks_;return position;
         }
-        if(lastMark_>=0){lastMark_+=period;return std::min(lastMark_,predicted);}
         return predicted;
     }
     bool desiredSimilarity(Grain& g,const Grain* previous,double outputStart,std::uint64_t now) const noexcept {
