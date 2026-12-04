@@ -96,9 +96,10 @@ result = evaluate(delay)
 summary = result['summary']
 if len(sys.argv) == 4:
     result['live_candidate'] = evaluate('8')
-    print(json.dumps(result['live_candidate']['summary']))
+    print(json.dumps({k:v for k,v in result['live_candidate']['summary'].items() if k!="severe_locations"}))
+    print("live_severe_locations="+json.dumps(result['live_candidate']['summary']["severe_locations"][:3]))
 pathlib.Path(output).write_text(json.dumps(result, indent=2)+'\n')
-print(json.dumps(summary))
+print(json.dumps({k:v for k,v in summary.items() if k!="severe_locations"}))
 for candidate in (summary, result.get('live_candidate', {}).get('summary', summary)):
     if candidate['renderer_faults'] != 0:
         raise ValueError('Renderer faults')

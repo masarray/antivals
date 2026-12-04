@@ -23,7 +23,7 @@ public:
         smoothRatio_=1;generationStart_=0;refinements_=0;anchoredMarks_=plannedReleases_=envelopeGrains_=0;
         seamReasons_.fill(0);lastSeamReason_=0;
         lastMark_=-1;releaseGeneration_=0;releaseDeadline_=0;
-        tailRemaining_=tailLength_=0;tailReleases_=0;
+        tailRemaining_=tailLength_=0;tailReleases_=0;wetRequested_=false;
     }
     [[nodiscard]] unsigned latency()const noexcept{return delay_;}
     [[nodiscard]] double mix()const noexcept{return mix_;}
@@ -75,18 +75,25 @@ public:
         // At 200 generations/s wrap takes >22,000 years. Unity/bypass
         // must not be confused with loss of acoustic generation.
         const auto encoded=static_cast<std::uint16_t>(std::lround((smoothRatio_-1)*65536)+32768);
+        // Near-unity hysteresis acts on correction demand, not PCM level.
+        // Never sustain a partial dry/wet blend: different phases can
+        // cancel over a long held note even when the pitch shift is tiny.
+        if(!voiced||forceDry)wetRequested_=false;
+        else if(!causalHistory_)wetRequested_=std::abs(ratio-1)>1e-5;
+        else {
+            const double delta=std::abs(smoothRatio_-1);
+            if(delta>=.00347)wetRequested_=true;
+            else if(delta<=.001735)wetRequested_=false;
+        }
         control_[t&mask]=(voiced?(generation_<<17):0)|
-            (voiced&&std::abs(causalHistory_?smoothRatio_-1:ratio-1)>(causalHistory_?.001735:1e-5)&&!forceDry?(std::uint64_t(1)<<16):0)|encoded;
+            (wetRequested_?(std::uint64_t(1)<<16):0)|encoded;
         if(t<delay_)return 0; // declared fixed delay startup
         const auto n=t-delay_;
         const float dry=samples_[n&mask];
         const auto control=control_[n&mask];
         const auto desired=forceDry||!(control&(std::uint64_t(1)<<16))?0:(control>>17);
         const double timelineRatio=1+(double(control_[n&mask]&65535)-32768)/65536;
-        // A 3-cent transparent region, then a continuous 3..6-cent
-        // wet-authority ramp. No binary gating on signal amplitude.
-        const double wetAuthority=causalHistory_?std::clamp((std::abs(timelineRatio-1)-.001735)/.001735,0.,1.):1.;
-        // Force-dry authority starts a short ramp only when wet is active.
+         // Force-dry authority starts a short ramp only when wet is active.
         // A processor which has never rendered wet remains bit-exact delayed dry.
         if(releaseGeneration_&&(n>releaseDeadline_||desired!=releaseGeneration_)){
             releaseGeneration_=0;releaseDeadline_=0;
@@ -131,7 +138,7 @@ public:
             }
         }
         const bool releasing=causalHistory_&&releaseGeneration_==desired&&n<=releaseDeadline_;
-        const double target=wetAvailable&&desired==left_.generation&&!releasing?wetAuthority:0;
+        const double target=wetAvailable&&desired==left_.generation&&!releasing?1:0;
         const double step=1/(.003*rate_);
         mix_+=std::clamp(target-mix_,-step,step);
         if(!wetAvailable)return fallback(dry,1);
@@ -364,6 +371,6 @@ private:
     std::uint64_t bridgeCount_{},historicalGrains_{},refinements_{},generationStart_{},anchoredMarks_{},plannedReleases_{},envelopeGrains_{},releaseGeneration_{},releaseDeadline_{};
     double lastMark_{-1};
     std::array<std::uint64_t,3> seamReasons_{};unsigned lastSeamReason_{};
-    unsigned tailRemaining_{},tailLength_{};std::uint64_t tailReleases_{};
+    unsigned tailRemaining_{},tailLength_{};std::uint64_t tailReleases_{};bool wetRequested_{};
 };
 }

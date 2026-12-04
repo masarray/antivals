@@ -37,5 +37,6 @@ summary=dict(baseline_sha="0279d3128779d105e86a1f5f76bdcdeae8c43d2c",
              improved_track_rms=sum(abs(r["candidate_rms_db"])<abs(r["baseline_rms_db"]) for r in rows),
              worst_candidate_track=max(rows,key=lambda r:abs(r["candidate_rms_db"]))["track"])
 pathlib.Path(output).write_text(json.dumps(dict(summary=summary,per_track=rows),indent=2)+"\n")
-print("paired_acoustic="+json.dumps(summary))
+print("paired_acoustic="+json.dumps({k:v for k,v in summary.items() if not k.endswith("_locations")}))
+print("paired_severe_locations="+json.dumps(dict(baseline=summary["baseline_severe_locations"][:3],candidate=summary["candidate_severe_locations"][:3])))
 # Preserve the full report even on a failed comparative gate.

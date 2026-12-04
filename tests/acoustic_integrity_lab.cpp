@@ -113,6 +113,28 @@ int main(){
         }
         check(r.bridgedSeams()==0&&r.mix()==0,"near-unity no seams");
     }
+    // Near-unity correction must never hold a fractional wet state.
+    // Enter only above ~6c, leave below ~3c, keep state in between.
+    for(int rate:{44100,48000,96000}){
+        RealtimeRenderer r;check(r.prepare(rate,8,true),"hysteresis prepare");
+        int fractional=0;double maxDip=0;std::vector<float> x(rate),y(rate);
+        for(int i=0;i<rate;++i){
+            const double t=double(i)/rate;
+            double ratio=t<.20?1.0026:t<.40?1.006:t<.70?1.0026:1.001;
+            x[i]=float(.5*std::sin(2*std::numbers::pi*220*t));
+            y[i]=r.push(x[i],220,ratio,true);
+            if(t>.47&&t<.67){fractional+=r.mix()>.01&&r.mix()<.99;}
+            if(t>.10&&t<.18)check(r.mix()==0,"hysteretic dry state");
+            if(t>.80)check(r.mix()==0,"hysteretic release");
+        }
+        for(int i=rate/2;i+rate/50<rate*2/3;i+=rate/50){
+            double a=0,b=0;
+            for(int j=i;j<i+rate/50;++j){a+=double(x[j-r.latency()])*x[j-r.latency()];b+=double(y[j])*y[j];}
+            maxDip=std::max(maxDip,10*std::log10(a/std::max(b,1e-30)));
+        }
+        check(fractional==0&&maxDip<3&&r.faults()==0,"no sustained partial wet cancellation");
+        std::cout<<"near_unity_rate="<<rate<<" sustained_fractional_samples="<<fractional<<" max_dip_db="<<maxDip<<'\n';
+    }
     // A one-sample analysis interruption forces a generation boundary
     // before the ordinary wet ramp can reach zero. Exercise the actual
     // causal emergency bridge, rather than a test which never reaches it.
