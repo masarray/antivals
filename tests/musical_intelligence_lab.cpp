@@ -92,6 +92,44 @@ int main(){
             ++vibratoCases;
         }
     std::cout<<"vibrato_note_changes="<<vibratoCases<<" stable_destination_frames="<<stableFrames<<'\n';
+    // Natural retuning must not chase the AC component of a measured
+    // vibrato. Its correction should remove only the DC note error, across
+    // actual detector cadence, phase, rate and expressive depth.
+    unsigned centerCases=0,centerFrames=0;
+    double squaredCenterError=0,maxCenterError=0;
+    for(int rate:{44100,48000,96000}){
+        const int decimation=rate==96000?8:4;
+        const int hop=int(std::lround(double(rate)/decimation*.005))*decimation;
+        const double dt=double(hop)/rate;
+        for(double frequency:{4.,5.,6.5})for(double extent:{.35,.65,.85,1.05})
+        for(double bias:{-.2,.2})for(double phase:{0.,1.7,3.4}){
+            n.prepare(rate);c.set(ParameterId::Amount,100);c.set(ParameterId::Speed,45);
+            c.set(ParameterId::Sustain,0);c.set(ParameterId::Source,0);
+            c.set(ParameterId::Stabilizer,1);c.set(ParameterId::ManualMask,4095);
+            std::uint64_t sample=0;
+            for(int i=0;i<100;++i)
+                n.update(p(midiToHz(69+bias)),sample+=hop,c,midi);
+            for(int i=1;i*dt<2.5;++i){
+                const double t=i*dt;
+                const double sung=69+bias+extent*std::min(1.,t/.2)*
+                    std::sin(2*std::numbers::pi*frequency*t+phase);
+                const auto o=n.update(p(midiToHz(sung)),sample+=hop,c,midi);
+                if(t>1.3){
+                    check(o.target.target.note==69,"coherent vibrato stays on its note center");
+                    const double error=std::abs(o.correctionCents+100*bias);
+                    squaredCenterError+=error*error;maxCenterError=std::max(maxCenterError,error);++centerFrames;
+                }
+            }
+            ++centerCases;
+        }
+    }
+    std::cout<<"natural_vibrato_center_cases="<<centerCases<<" frames="<<centerFrames
+        <<" rms_command_error_cents="<<std::sqrt(squaredCenterError/centerFrames)
+        <<" peak_command_error_cents="<<maxCenterError<<'\n';
+    check(centerCases==216&&centerFrames>50000&&std::sqrt(squaredCenterError/centerFrames)<1.5&&
+        maxCenterError<5,"Natural keeps periodic expression while correcting sung center");
+    // Restore the original detector cadence/settings for subsequent tests.
+    n.prepare(48000);
     // A borrowed chord alters the allowed mask while a singer glides
     // through several notes. It must not quantize a new intermediate note
     // while the previous melody note remains valid in the same guide.
