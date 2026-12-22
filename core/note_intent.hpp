@@ -158,7 +158,16 @@ public:
         const double endpoint=sustain>=0?base*.1:std::max(base,200.0);
         const double effective=base+(endpoint-base)*weight;
         const double preservation=mode==ExpressionMode::Natural?1.0:sustain<0?weight:0.0;
-        const double referencePitch=(m+prediction)+(center_-m-prediction)*preservation;
+        // For confirmed periodic motion, estimate the sung DC note center from
+        // consecutive opposing extrema, not an EMA that follows some of the
+        // vibrato. Preserve all the singer's oscillation in Natural mode.
+        // Leave note selection, landing, explicit target authority and Hard
+        // unchanged; the existing retune envelope bridges entry/exit.
+        double correctionCenter=center_,periodicCenter=0;
+        if(persistent&&gesture==PitchGesture::Vibrato&&gesture_.periodicCenter(periodicCenter)&&
+           std::abs(periodicCenter-target.target.note)<=.75&&std::abs(periodicCenter-center_)<=.45)
+            correctionCenter=periodicCenter;
+        const double referencePitch=(m+prediction)+(correctionCenter-m-prediction)*preservation;
         double desired=std::clamp(100*(target.target.note-referencePitch)*
               cfg.get(ParameterId::Amount)/100,-400.0,400.0);
         if(protectTransition)desired=gestureAge_<=.120?command_:0;
