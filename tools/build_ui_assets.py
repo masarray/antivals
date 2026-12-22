@@ -96,8 +96,8 @@ header=find(root,"header")
 for c in list(header):
     x=float(c.get("x","-1"))
     if c.get("id","") in ("undo-icon","redo-icon","preset-chevron") or (c.tag==tag("rect") and x in (711,713,978)) or (c.tag==tag("text") and x in (475,731,768,897,1019.5)) or c.tag==tag("circle"):header.remove(c)
-node(header,"rect",x=260,y=10,width=90,height=40,rx=8,fill="#17151e",stroke="#423b4b",stroke_width=".8")
-node(header,"path",d="M332 28 L337 33 L342 28",fill="none",stroke="#bfb5ce",stroke_width="1.5",stroke_linecap="round")
+node(header,"rect",x=260,y=10,width=100,height=40,rx=8,fill="#17151e",stroke="#423b4b",stroke_width=".8")
+node(header,"path",d="M342 28 L347 33 L352 28",fill="none",stroke="#bfb5ce",stroke_width="1.5",stroke_linecap="round")
 
 node(header,"path",d="M579 28 L584 33 L589 28",fill="none",stroke="#bfb5ce",stroke_width="1.5",stroke_linecap="round")
 
@@ -108,7 +108,7 @@ text(setup,33,106,"Auto · 70–1000 Hz",16,"#e2ddeb")
 # Clear type hierarchy at the 75% host size; static artwork stays cached.
 for r in header:
     if r.tag==tag("rect") and r.get("x")=="363":
-        r.set("y","10");r.set("height","40");r.set("rx","18")
+        r.set("x","373");r.set("width","230");r.set("y","10");r.set("height","40");r.set("rx","18")
 for r in setup:
     if r.tag==tag("rect"):
         r.set("y","83");r.set("height","36");r.set("rx","8")
@@ -123,7 +123,7 @@ for g in (header,setup):
     for r in g:
         if r.tag!=tag("rect"):continue
         x=float(r.get("x","0"))
-        if x in (260,363,978,243,364,726,879):
+        if x in (260,373,978,243,364,726,879):
             r.set("fill","url(#aurora-control)");r.set("stroke","#5b5069")
         elif x in (22,526):r.set("fill","#191823")
 

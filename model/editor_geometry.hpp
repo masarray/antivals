@@ -5,7 +5,7 @@ namespace antivals::ui {
 struct Rect {int x,y,w,h;constexpr bool operator==(const Rect&)const noexcept=default;constexpr bool contains(double px,double py)const noexcept{return px>=x&&py>=y&&px<x+w&&py<y+h;}};
 inline constexpr int width=1080,height=710;
 inline constexpr int headerY=10,headerH=40,setupY=83,setupH=36,popupRowH=32;
-inline constexpr Rect source{260,headerY,90,headerH},preset{363,headerY,240,headerH},bypass{978,headerY,83,headerH};
+inline constexpr Rect source{260,headerY,100,headerH},preset{373,headerY,230,headerH},bypass{978,headerY,83,headerH};
 inline constexpr Rect hostPower{982,13,34,34},hostClose{1021,13,34,34};
 inline constexpr Rect undoButton{611,headerY,35,headerH},redoButton{649,headerY,35,headerH},aButton{692,headerY,30,headerH},copyButton{724,headerY,32,headerH},bButton{758,headerY,30,headerH},openPresetButton{798,headerY,72,headerH},savePresetButton{874,headerY,72,headerH};
 inline constexpr Rect voice{22,setupY,207,setupH},key{243,setupY,107,setupH},scale{364,setupY,148,setupH},mode{526,setupY,186,setupH},reference{726,setupY,139,setupH},advanced{879,setupY,179,setupH};

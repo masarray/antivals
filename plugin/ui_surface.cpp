@@ -137,8 +137,8 @@ void Surface::paintStatic(Graphics& g,const EditorState& s,KeyPanel kp)const{
     }
 
     const auto src=std::clamp(int(c.get(ParameterId::Source)),0,3);
-    label(g,sources[src],270,headerY,61,headerH,16,whiteInk,false);
-    label(g,presetName(c),373,headerY,197,headerH,17,whiteInk);
+    label(g,sources[src],264,headerY,76,headerH,16,whiteInk,false);
+    label(g,presetName(c),383,headerY,187,headerH,17,whiteInk);
     // Workflow controls occupy this header region in NativeEditor.
     const bool isBypassed=c.get(ParameterId::Bypass)!=0||(s.hostCaption&&s.captionPower>0);
     if(!s.hostCaption){
