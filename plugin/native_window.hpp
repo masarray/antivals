@@ -29,6 +29,13 @@ struct NativeEditorBackend {
     virtual bool supportsMusic()const noexcept{return true;}
     virtual bool hasMusicSourcePicker()const noexcept{return false;}
     virtual void chooseMusicSource(){}
+    // Optional native mixer caption. Standalone/VST retain their own host chrome.
+    virtual bool hasHostCaption()const noexcept{return false;}
+    virtual int hostCaptionPower(){return -1;}
+    virtual bool setHostCaptionBypass(bool){return false;}
+    virtual void requestHostClose(){}
+    virtual void requestHostDrag(){}
+    virtual const std::uint32_t* hostCaptionPixels(bool,int,bool,bool){return nullptr;}
     virtual bool linked()=0;
     virtual std::wstring linkCode(bool)=0;
     virtual bool joinLink(const std::wstring&)=0;

@@ -37,17 +37,15 @@ template<std::size_t N>void ring(Graphics& g,const Tick(&ticks)[N],double value)
         g.DrawLine(&p,ticks[i].x1,ticks[i].y1,ticks[i].x2,ticks[i].y2);
     }
 }
-void digits(Graphics& g,int value,int cx,int top,double glyphScale){
-    const auto text=std::to_wstring(value);const float scale=float(glyphScale),step=22*scale;
-    const float start=float(cx)-(float(text.size()-1)*step+18*scale)*.5f;
-    SolidBrush lit(Color(255,255,247,255)),unlit(Color(155,57,52,65));
+void digits(Graphics& g,Bitmap& a,int value,int cx,int cy,float scale){
+    const auto text=std::to_wstring(value);
+    const float advance=36.f*scale,w=52.f*scale,h=60.f*scale;
+    const float left=float(cx)-(float(text.size()-1)*advance+w)*.5f;
+    ImageAttributes attrs;attrs.SetWrapMode(WrapModeTileFlipXY);
     for(unsigned i=0;i<text.size();++i){
-        const unsigned mask=digitMasks[text[i]==L'-'?10:unsigned(text[i]-L'0')];
-        for(unsigned seg=0;seg<7;++seg){
-            const auto& shape=digitSegments[seg];PointF pts[6];
-            for(unsigned j=0;j<shape.count;++j)pts[j]=PointF(start+i*step+shape.points[j][0]*scale,top+shape.points[j][1]*scale);
-            g.FillPolygon(mask&(1u<<seg)?&lit:&unlit,pts,shape.count);
-        }
+        const unsigned index=text[i]==L'-'?10u:unsigned(text[i]-L'0');
+        g.DrawImage(&a,RectF(left+i*advance,float(cy)-h*.5f,w,h),
+                    float(index*52),840.f,52.f,60.f,UnitPixel,&attrs);
     }
 }
 }
@@ -120,9 +118,11 @@ void Surface::paintStatic(Graphics& g,const EditorState& s)const{
     label(g,sources[src],270,14,61,33,13,whiteInk,false);
     label(g,presetName(c),373,14,197,33,13,whiteInk);
     // Workflow controls occupy this header region in NativeEditor.
-    const bool isBypassed=c.get(ParameterId::Bypass)!=0;
-    if(isBypassed)roundFill(g,{978,14,83,33},Color(255,94,68,119),16);
-    label(g,isBypassed?L"Bypassed":L"Bypass",978,14,83,33,13,whiteInk);
+    const bool isBypassed=c.get(ParameterId::Bypass)!=0||(s.hostCaption&&s.captionPower>0);
+    if(!s.hostCaption){
+        roundFill(g,bypass,isBypassed?Color(255,94,68,119):Color(255,38,35,45),16);
+        label(g,isBypassed?L"Bypassed":L"Bypass",978,14,83,33,13,whiteInk);
+    }
     const int mask=int(c.get(ParameterId::ManualMask));
     const int root=majorRootForMask(mask);
     const auto keys=root<0?std::wstring(L"Select"):std::wstring(notes[root])+L" / "+notes[(root+9)%12];
@@ -135,14 +135,11 @@ void Surface::paintStatic(Graphics& g,const EditorState& s)const{
     label(g,c.get(ParameterId::ExactMidi)?L"Advanced \u00b7 Exact":L"Advanced",890,88,140,28,13,whiteInk,false);
     ring(g,speedTicks,normalize(ParameterId::Speed,c.get(ParameterId::Speed)));
     ring(g,amountTicks,normalize(ParameterId::Amount,c.get(ParameterId::Amount)));
-    ring(g,sustainTicks,normalize(ParameterId::Sustain,c.get(ParameterId::Sustain)));
     const double displayedSpeed=c.get(ParameterId::Speed)==0?-c.get(ParameterId::HardLead):c.get(ParameterId::Speed);
-    digits(g,int(std::lround(displayedSpeed)),139,255,1.10);
-    digits(g,int(std::lround(c.get(ParameterId::Amount))),941,174,.85);
-    const int sv=int(std::lround(c.get(ParameterId::Sustain)));
-    digits(g,sv,941,336,sv<=-100?.72:.85);
+    digits(g,a,int(std::lround(displayedSpeed)),139,278,1.20f);
+    digits(g,a,int(std::lround(c.get(ParameterId::Amount))),941,277,1.10f);
 
-    const int detected=s.fresh&&s.telemetry.note>=0&&s.telemetry.note<=127?s.telemetry.note:-1;
+    const int detected=shownNote(s);
     const wchar_t* st[]={L"Off",L"Short",L"Mid",L"Long"};
     const int selected=int(c.get(ParameterId::Stabilizer));
     for(int i=0;i<4;++i){if(i==selected)roundFill(g,{24+70*i,506,70,26},Color(255,102,79,139),13);label(g,st[i],24+70*i,504,70,30,12,i==selected?whiteInk:muted);}
@@ -167,8 +164,8 @@ void Surface::paint(Graphics& g,const EditorState& s)const{
     // The native editor and snapshot harness use positive axis-aligned scale.
     // Cache at actual device resolution, not a resampled 1x screenshot.
     const auto w=std::lround(width*m[0]),h=std::lround(height*m[3]);
-    const int detected=s.fresh&&s.telemetry.note>=0&&s.telemetry.note<=127?s.telemetry.note%12:-1;
-    bool changed=!staticValid_||cachedDetected_!=detected;
+    const int detected=shownNote(s)>=0?shownNote(s)%12:-1;
+    bool changed=!staticValid_||cachedDetected_!=detected||cachedHostCaption_!=s.hostCaption||cachedCaptionPower_!=s.captionPower;
     for(const auto& p:parameterSchema)changed|=cachedConfig_.get(p.id)!=s.config.get(p.id);
     const bool cacheable=m[1]==0&&m[2]==0&&m[0]>0&&m[3]>0&&w>0&&h>0&&w<=4320&&h<=2840;
     if(cacheable){
@@ -177,7 +174,7 @@ void Surface::paint(Graphics& g,const EditorState& s)const{
         }
         if(staticLayer_->GetLastStatus()==Ok){
             if(changed){Graphics cached(staticLayer_.get());cached.ScaleTransform(m[0],m[3]);paintStatic(cached,s);
-                cachedConfig_=s.config;cachedDetected_=detected;staticValid_=true;}
+                cachedConfig_=s.config;cachedDetected_=detected;cachedHostCaption_=s.hostCaption;cachedCaptionPower_=s.captionPower;staticValid_=true;}
             // Exactly one pixel-aligned copy of the complete opaque background.
             const auto mode=g.GetCompositingMode();const auto interpolation=g.GetInterpolationMode();
             g.SetCompositingMode(CompositingModeSourceCopy);g.SetInterpolationMode(InterpolationModeNearestNeighbor);
@@ -187,12 +184,8 @@ void Surface::paint(Graphics& g,const EditorState& s)const{
     }else paintStatic(g,s);
     g.SetSmoothingMode(SmoothingModeAntiAlias);g.SetInterpolationMode(InterpolationModeHighQualityBilinear);g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
     const auto& c=s.config;const auto src=std::clamp(int(c.get(ParameterId::Source)),0,3);
-    const bool isBypassed=c.get(ParameterId::Bypass)!=0;
-    if(s.fresh&&s.effectiveSpeedMs>=0&&!isBypassed){
-        const auto text=std::wstring(L"Effective ~")+std::to_wstring(s.effectiveSpeedMs)+L" ms";
-        label(g,text.c_str(),39,391,200,23,11,accent);
-    }
-    const int noteDetected=s.fresh&&s.telemetry.note>=0&&s.telemetry.note<=127?s.telemetry.note:-1;
+    const bool isBypassed=c.get(ParameterId::Bypass)!=0||(s.hostCaption&&s.captionPower>0);
+    const int noteDetected=shownNote(s);
     // One circular radial waveform and its previous poses. Fixed gradient
     // coordinates keep the palette steady while the shape flexes.
     for(int age=int(trailCount)-1;age>=0;--age){
@@ -217,37 +210,14 @@ void Surface::paint(Graphics& g,const EditorState& s)const{
     }
     if(noteDetected>=0){
         const auto note=std::wstring(notes[noteDetected%12])+std::to_wstring(noteDetected/12-1);
-        label(g,note.c_str(),ringX-250,238,500,82,72,whiteInk,true,true);
-        const int value=s.detailed?s.renderedCents:s.telemetry.commandCents;
-        auto cents=(value<0?std::wstring(L"\u2212"):value>0?std::wstring(L"+"):std::wstring())+std::to_wstring(std::abs(value))+L" cents";
-        label(g,cents.c_str(),ringX-250,316,500,31,18,Color(255,222,198,255));
-        const auto status=isBypassed?std::wstring(L"BYPASSED"):s.detailed&&s.wet>0?std::wstring(L"CORRECTING"):std::wstring(L"DETECTED");
-        label(g,status.c_str(),ringX-250,346,500,18,10,accent);
+        label(g,note.c_str(),ringX-200,238,400,108,72,whiteInk,true,true);
     }else{
-        label(g,L"\u2014",ringX-250,240,500,80,65,whiteInk);
-        label(g,s.fresh?L"No voiced input":L"Waiting for host pitch data",ringX-250,316,500,31,18,Color(255,222,198,255));
-        label(g,isBypassed?L"BYPASSED":s.fresh?L"LISTENING":L"NO TELEMETRY",ringX-250,346,500,18,10,muted);
+        label(g,L"\u2014",ringX-200,238,400,108,65,whiteInk);
     }
-    if(src==1||src==2){
-        const bool follow=src==2;
-        const bool observed=s.fresh&&s.music.routed&&s.music.supported&&s.music.mask;
-        const bool qualified=observed&&(!follow||s.music.following);
-        std::wstring status;
-        if(!s.fresh||!s.music.routed)
-            status=follow?L"Choose a music source \u00b7 Correction waits":L"Music source not routed \u00b7 Manual scale";
-        else if(!s.music.supported)
-            status=follow?L"Music guide unavailable \u00b7 Correction waits":L"Music guide unavailable \u00b7 Manual scale";
-        else if(!qualified)
-            status=follow?L"Listening for music \u00b7 Correction waits":L"Analyzing music \u00b7 Manual scale";
-        else{
-            const int root=majorRootForMask(int(s.music.mask));
-            status=follow?L"Following ":L"Detected ";
-            if(root>=0)status+=std::wstring(notes[root])+L" maj / "+notes[(root+9)%12]+L" min";
-            else status+=L"music scale";
-            if(!follow)status+=L" \u00b7 Manual scale";
-        }
-        label(g,status.c_str(),ringX-250,448,500,20,11,qualified?accent:muted);
-    }
+    // One concise status only when its information matters.
+    if(isBypassed)label(g,L"Bypassed",ringX-200,410,400,21,12,muted);
+    else if(src==2&&!(s.fresh&&s.music.routed&&s.music.supported&&s.music.mask&&s.music.following))
+        label(g,s.music.routed?L"Listening for music":L"Choose music source",ringX-200,410,400,21,12,muted);
     paintHistory(g,s.energyHistory);
 
 }

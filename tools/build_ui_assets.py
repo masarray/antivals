@@ -24,7 +24,7 @@ for ident,colors in {
     "wing2":("#403b49","#292632","#1b1923"),
     "wingedge":("#625a6d","#23202b"),
     "bezel":("#67616e","#3c3744","#1c1a24","#100f17"),
-    "dialface":("#34303e","#201e29","#16151d"),
+    "dialface":("#242b32","#0b0d10","#030405"),
     "pill":("#393443","#1e1b26"),
 }.items():relight_gradient(ident,colors)
 relight_gradient("key-enabled-v4",("#a89fc2","#e0d0ff","#c5a5ff","#9d72fa","#8055d9"))
@@ -48,10 +48,36 @@ for ident,cx,cy,rx,ry,color,alpha in lights:
     node(grad,"stop",offset=".82",stop_color=color,stop_opacity=str(float(alpha)*.045))
     node(grad,"stop",offset="1",stop_color=color,stop_opacity="0")
     pitchLayer.insert(0,E.Element(tag("ellipse"),{"cx":str(cx),"cy":str(cy),"rx":str(rx),"ry":str(ry),"fill":"url(#"+ident+")"}))
+# Static optical glass: contact shadows, chrome rim, directional reflection;
+# no per-frame blur or shape work in the renderer.
+def glass_gradient(ident, stops, radial=False):
+    grad=node(defs,"radialGradient" if radial else "linearGradient",id=ident,
+        **({"cx":".40","cy":".15","r":".8"} if radial else {"x1":"0","y1":"0","x2":"0","y2":"1"}))
+    for pos,col,opacity in stops:node(grad,"stop",offset=pos,stop_color=col,stop_opacity=opacity)
+    return grad
+glass_gradient("glass-specular",[(0,"#a9bdd0",".25"),(.24,"#737e8a",".08"),(.55,"#29333e",".015"),(1,"#0a0b0d","0")])
+glass_gradient("lcd-glass",[(0,"#20262d","1"),(.10,"#0b0d11","1"),(.55,"#030406","1"),(1,"#090b0e","1")])
+glass_gradient("lcd-rim",[(0,"#06070a","1"),(.62,"#14171a","1"),(1,"#30363d","1")])
+# Center panel is an inset glossy black LCD, not a purple wash.
+for x,y,w,h,r,fill in reversed([(304,137,472,318,23,"url(#lcd-rim)"),(309,142,462,308,19,"url(#lcd-glass)")]):
+    pitchLayer.insert(0,E.Element(tag("rect"),{"x":str(x),"y":str(y),"width":str(w),"height":str(h),"rx":str(r),"fill":fill}))
+# Retain the luminous wave; dial down broad atmosphere on black glass.
+for c in list(pitchLayer):
+    if c.tag==tag("ellipse"):c.set("opacity",".30")
+for dial in ("speed","amount","sustain"):
+    g=find(root,dial+"-dial")
+    cap=[c for c in g if c.tag==tag("circle")][:4]
+    for c in cap[1:]:c.set("cy",cap[1].get("cy"))
+    cx,cy,rr=(float(cap[-1].get(k)) for k in ("cx","cy","r"))
+    cap[0].set("fill","#050608")
+    cap[2].set("fill","#131920")
+    # Same physical center for glass and tick ring; only the cast shadow offsets.
+    g.insert(4,E.Element(tag("circle"),{"cx":str(cx),"cy":str(cy),"r":str(rr-1),"fill":"url(#glass-specular)"}))
+
 header=find(root,"header")
 for c in list(header):
     x=float(c.get("x","-1"))
-    if c.get("id","") in ("undo-icon","redo-icon","preset-chevron") or (c.tag==tag("rect") and x in (711,713)) or (c.tag==tag("text") and x in (475,731,768,897,1019.5)) or c.tag==tag("circle"):header.remove(c)
+    if c.get("id","") in ("undo-icon","redo-icon","preset-chevron") or (c.tag==tag("rect") and x in (711,713,978)) or (c.tag==tag("text") and x in (475,731,768,897,1019.5)) or c.tag==tag("circle"):header.remove(c)
 node(header,"rect",x=260,y=14,width=90,height=33,rx=8,fill="#17151e",stroke="#423b4b",stroke_width=".8")
 node(header,"path",d="M332 28 L337 33 L342 28",fill="none",stroke="#bfb5ce",stroke_width="1.5",stroke_linecap="round")
 
@@ -95,6 +121,7 @@ for c in gradient:
     stops.append((float(c.get("offset","0")),int(rgb[0:2],16),int(rgb[2:4],16),int(rgb[4:6],16)))
 if len(stops)!=4:raise ValueError("Wave gradient count")
 remove(find(root,"pitch-spectrum"),lambda c:c.tag in (tag("text"),tag("circle"),tag("path")))
+dials={"speed":(139,293,1.24,139,293),"amount":(941,204,1.65,941,293)}
 ticks=[]
 for dial in ("speed","amount","sustain"):
     g=find(root,dial+"-dial");a=[]
@@ -106,6 +133,12 @@ for dial in ("speed","amount","sustain"):
         a.append((*map(float,nums),float(p.get("stroke-width"))));p.set("stroke","#4b4555")
     if len(a) not in (82,66):raise ValueError("Tick count")
     ticks.append((dial,a));remove(g,lambda c:c.get("id")==dial+"-dial-digital-value")
+    if dial in dials:
+        cx,cy,zoom,dx,dy=dials[dial]
+        g.set("transform",f"translate({dx} {dy}) scale({zoom}) translate({-cx} {-cy})")
+        ticks[-1]=(dial,[(dx+(x1-cx)*zoom,dy+(y1-cy)*zoom,dx+(x2-cx)*zoom,dy+(y2-cy)*zoom,w*zoom) for x1,y1,x2,y2,w in a])
+    else:
+        root.remove(g) # Sustain remains a fully editable Advanced parameter.
 mode=find(root,"mode-and-heatmap")
 remove(mode,lambda c:(c.tag==tag("rect") and (c.get("y")=="506" or (float(c.get("x","0"))>=365 and 497<=float(c.get("y","0"))<=532))) or (c.tag==tag("text") and c.text in ("Off","Short","Mid","Long")))
 scale=find(root,"scale-editor")
@@ -144,8 +177,27 @@ for group in root:
         color=t.get("fill","#c9c3d1")
         if not re.fullmatch(r"#[0-9a-fA-F]{6}",color):raise ValueError("Unexpected static caption color")
         size=float(t.get("font-size","13"))
-        labels.append((t.text or "",float(t.get("x","0")),float(t.get("y","0")),size,int(color[1:],16),{"start":0,"middle":1,"end":2}[t.get("text-anchor","start")],int(t.get("font-weight","500"))>=600))
+        x,y=float(t.get("x","0")),float(t.get("y","0"))
+        ident=group.get("id","")
+        if ident.endswith("-dial") and ident[:-5] in dials:
+            cx,cy,zoom,dx,dy=dials[ident[:-5]]
+            x,y=dx+(x-cx)*zoom,dy+(y-cy)*zoom
+            size*=min(zoom,1.36)
+        labels.append((t.text or "",x,y,size,int(color[1:],16),{"start":0,"middle":1,"end":2}[t.get("text-anchor","start")],int(t.get("font-weight","500"))>=600))
         group.remove(t)
+# Exact Doto Black glyph outlines derived from the existing licensed
+# ArSonMix font (weight 900, blob cecf379275ab521274d5fb5e63076ca5518370bf).
+# Build-time vector paths in otherwise unused atlas strip; no OS font install.
+glyph_path=master.with_name("doto-black-digit-paths.json")
+doto=json.loads(glyph_path.read_text())
+if len(doto)!=11:raise ValueError("Doto digits")
+for i,glyph in enumerate(doto):
+    # All digits share the same advance and bounding width; minus aligns to
+    # the same baseline, not the bounding-box center of its own shape.
+    group=node(root,"g",transform=f"translate({i*52+26} 870) scale(.065 -.065) translate(-250 -350)")
+    node(group,"path",d=glyph["d"],fill="#a995ff",stroke="#b6a1ff",stroke_width=45,stroke_opacity=".30",stroke_linejoin="round")
+    node(group,"path",d=glyph["d"],fill="#fff9ff")
+
 E.ElementTree(root).write(target/"atlas.svg",encoding="utf-8",xml_declaration=True)
 with (target/"ui_ticks.hpp").open("w",encoding="utf-8") as out:
     out.write("#pragma once\nnamespace antivals::ui {\nstruct Tick{float x1,y1,x2,y2,width;};\n")

@@ -26,7 +26,7 @@ public:
         registered_=true;
         hwnd_=CreateWindowExW(0,className_,L"AntiVals",WS_CHILD|WS_VISIBLE|WS_CLIPSIBLINGS,0,0,width,height,parent,nullptr,module_,this);
         if(!hwnd_){close();return false;}
-        lastTelemetry_=controller->getParamNormalized(telemetryId);lastPacket_=0;lastLive_=0;haveOrbSerial_=false;lastPoll_=lastTick_=0;orbTarget_={};state_=EditorState{};
+        lastTelemetry_=controller->getParamNormalized(telemetryId);lastPacket_=0;lastLive_=0;haveOrbSerial_=false;lastPoll_=lastTick_=0;orbTarget_={};state_=EditorState{};noteLatch_.reset();
         refresh(true);SetTimer(hwnd_,1,16,nullptr);
         return true;
     }
@@ -42,11 +42,11 @@ private:
     std::vector<std::filesystem::path> userPresets_;
     std::vector<PopupItem> popup_;Rect popupRect_{};int popupKind_{-1},popupHover_{-1},popupRows_{};
     const wchar_t* groupNotice_{};ULONGLONG groupNoticeUntil_{};
-    int hoverControl_{-1};
+    int hoverControl_{-1},captionPressed_{-1};
     Config dragBefore_{};ParameterId numericId_{};std::string numeric_;bool numericReplace_{},numericError_{};
     const wchar_t* tip_{};ULONGLONG tipSince_{};double tipX_{},tipY_{};
     std::uint64_t lastLive_{};unsigned lastOrbSerial_{};bool haveOrbSerial_{};ULONGLONG lastPoll_{},lastTick_{};OrbLevels orbTarget_{};
-    Surface surface_;EditorState state_{};std::unique_ptr<Gdiplus::Bitmap> buffer_;
+    Surface surface_;EditorState state_{};DisplayNoteLatch noteLatch_{};std::unique_ptr<Gdiplus::Bitmap> buffer_;
     double lastTelemetry_=0,dragStart_{};ULONGLONG lastPacket_{};int dragY_{};ParameterId drag_{};
     Workflow& workflow(){return controller->workflow();}
     Config currentConfig()const{
@@ -66,28 +66,30 @@ private:
         const bool poll=!force&&(!lastPoll_||now-lastPoll_>=45);
         const auto packet=poll?controller->telemetry():NativeTelemetry{};
         if(poll)lastPoll_=now;
+        if(poll||force){next.hostCaption=controller->hasHostCaption();next.captionPower=next.hostCaption?controller->hostCaptionPower():-1;}
         const auto live=packet.live;
         if(live&&live!=lastLive_){
             const auto frame=unpackLive(live);lastLive_=live;lastPacket_=now;
-            next.telemetry=frame.pitch;next.renderedCents=frame.renderedCents;next.wet=frame.wet;next.effectiveSpeedMs=frame.effectiveSpeedMs;next.serial=frame.serial;next.detailed=true;
+            next.telemetry=frame.pitch;noteLatch_.observe(frame.pitch.note,now);next.renderedCents=frame.renderedCents;next.wet=frame.wet;next.effectiveSpeedMs=frame.effectiveSpeedMs;next.serial=frame.serial;next.detailed=true;
             next.history[next.historyHead]=frame.pitch.note>=0?frame.renderedCents:1000;
             next.historyHead=(next.historyHead+1)%next.history.size();next.historyCount=std::min<unsigned>(next.historyCount+1,unsigned(next.history.size()));
         }else if(poll&&!lastLive_){
             const auto value=controller->getParamNormalized(telemetryId);
-            if(std::isfinite(value)&&value!=lastTelemetry_){next.telemetry=unpackTelemetry(value);lastTelemetry_=value;lastPacket_=now;next.serial++;next.detailed=false;}
+            if(std::isfinite(value)&&value!=lastTelemetry_){next.telemetry=unpackTelemetry(value);noteLatch_.observe(next.telemetry.note,now);lastTelemetry_=value;lastPacket_=now;next.serial++;next.detailed=false;}
         }
         next.fresh=lastPacket_&&now-lastPacket_<600;
         if(poll&&live){const auto frame=unpackLive(live);if(decodeOrb(packet.orb,frame.serial,orbTarget_)){
             next.orbAvailable=true;
             if(!haveOrbSerial_||frame.serial!=lastOrbSerial_){
-                if(haveOrbSerial_){const unsigned delta=(frame.serial-lastOrbSerial_)&65535u;if(delta>1)next.energyHistory.gap(delta-1);}
-                next.energyHistory.append(orbTarget_);lastOrbSerial_=frame.serial;haveOrbSerial_=true;
+                if(haveOrbSerial_){const unsigned delta=(frame.serial-lastOrbSerial_)&65535u;if(delta>1)next.energyHistory.gapCalm(delta-1);}
+                next.energyHistory.appendCalm(orbTarget_);lastOrbSerial_=frame.serial;haveOrbSerial_=true;
             }
         }}
         if(poll&&live){const auto m=unpackMusic(packet.music);if(m.serial==unpackLive(live).serial)next.music=m;}
-        if(!next.fresh){next.music={};next.historyCount=0;next.wet=0;next.effectiveSpeedMs=-1;orbTarget_={};haveOrbSerial_=false;next.energyHistory={};}
+        if(!next.fresh){noteLatch_.reset();next.music={};next.historyCount=0;next.wet=0;next.effectiveSpeedMs=-1;orbTarget_={};haveOrbSerial_=false;next.energyHistory={};}
+        next.displayTracked=true;next.displayNote=noteLatch_.shown;
         if(!force){const float dt=lastTick_?float(now-lastTick_)*.001f:.016f;lastTick_=now;smoothOrb(next.orb,orbTarget_,dt);
-            const float k=1-std::exp(-std::clamp(dt,0.f,.1f)/.055f);
+            const float k=1-std::exp(-std::clamp(dt,0.f,.1f)/.105f);
             const auto ease=[k](float value,float target){return std::abs(value-target)<.01f?target:value+k*(target-value);};
             next.ribbonCents=ease(next.ribbonCents,next.fresh?float(next.renderedCents):0.f);
             next.ribbonWet=ease(next.ribbonWet,next.fresh?float(next.wet)/100.f:0.f);
@@ -251,12 +253,23 @@ private:
         const auto id=dialAt(x,y);
         if(id==ParameterId::Speed)return L"Retune time; double-click: -3 to 200 ms";
         if(id==ParameterId::Amount)return L"Correction strength; double-click for exact value";
-        if(id==ParameterId::Sustain)return L"Held-note expression; double-click for exact value";
+        if(id==ParameterId::Sustain)return L"Held-note expression";
         if(reference.contains(x,y))return L"Concert A reference in Hz; wheel or double-click";
         if(key.contains(x,y)||scale.contains(x,y))return L"Choose scale; keyboard edits individual notes";
         if(stabilizer.contains(x,y))return L"Stabilize brief note changes";
         if(hitKey(x,y)>=0)return L"Click: scale note; right-click: quiet reference tone";
         return nullptr;
+    }
+    int captionHit(double x,double y)const noexcept{return !state_.hostCaption?-1:hostPower.contains(x,y)?0:hostClose.contains(x,y)?1:-1;}
+    void captionPaint(Gdiplus::Graphics& g){
+        if(!state_.hostCaption)return;
+        for(int i=0;i<2;++i){
+            auto* pixels=controller->hostCaptionPixels(i==1,state_.captionPower,hoverControl_==i,captionPressed_==i&&hoverControl_==i);
+            if(!pixels)continue;
+            Gdiplus::Bitmap b(48,48,48*4,PixelFormat32bppARGB,reinterpret_cast<BYTE*>(const_cast<std::uint32_t*>(pixels)));
+            auto r=i==0?hostPower:hostClose;
+            g.DrawImage(&b,Gdiplus::Rect(r.x,r.y,r.w,r.h),0,0,48,48,Gdiplus::UnitPixel);
+        }
     }
     void paintWorkflow(Gdiplus::Graphics& g){
         using namespace Gdiplus;
@@ -272,14 +285,14 @@ private:
         };
         button(undoButton,L"\u21B6",false,w.canUndo());button(redoButton,L"\u21B7",false,w.canRedo());
         button(aButton,L"A",w.active()==0,true);button(copyButton,w.active()==0?L"\u2192":L"\u2190",false,true);button(bButton,L"B",w.active()==1,true);
-        button(openPresetButton,L"Open",false,true);button(savePresetButton,L"Save",false,true);
+        button(openPresetButton,L"Open",false,true);button(savePresetButton,L"Save",false,true);captionPaint(g);
         if(groupNotice_&&GetTickCount64()<groupNoticeUntil_){
             RectF box(630.f,124.f,427.f,26.f);SolidBrush bg(Color(245,31,27,42)),ink(Color(255,230,221,245));
             Pen edge(Color(255,91,77,113),1);g.FillRectangle(&bg,box);g.DrawRectangle(&edge,box);
             g.DrawString(groupNotice_,-1,&font,box,&fmt,&ink);
         }
         if(static_cast<unsigned>(numericId_)){
-            const antivals::ui::Rect r=numericId_==ParameterId::Speed?speed:numericId_==ParameterId::Amount?amount:numericId_==ParameterId::Sustain?sustain:reference;
+            const antivals::ui::Rect r=numericId_==ParameterId::Speed?speed:numericId_==ParameterId::Amount?amount:numericId_==ParameterId::Sustain?antivals::ui::Rect{879,122,179,38}:reference;
             RectF box(float(r.x),float(r.y+r.h/2-19),float(r.w),38);
             SolidBrush bg(Color(255,28,24,37)),ink(Color(255,244,237,255));
             Pen edge(numericError_?Color(255,234,113,113):Color(255,159,129,211),1.5f);
@@ -304,6 +317,7 @@ private:
         if(type==1){popup_.push_back({L"Chromatic",4095});for(int m=0;m<2;++m)for(int i=0;i<12;++i)popup_.push_back({std::wstring(notes[i])+(m?L" Minor":L" Major"),scaleMask(i,m!=0)});}
         if(type==2){for(int i:{400,415,430,432,440,442,444,460,480})popup_.push_back({std::to_wstring(i)+L" Hz",i});}
         if(type==3){
+            popup_.push_back({L"Sustain: "+std::to_wstring(int(std::lround(currentConfig().get(ParameterId::Sustain))))+L"% — adjust",3});
             if(controller->supportsMidi())popup_.push_back({L"Exact MIDI note",1});
             if(state_.fresh&&state_.music.mask)popup_.push_back({L"Apply detected scale",2});
             if(controller->supportsLink()){if(controller->linked()){popup_.push_back({L"Copy linked group code",10});popup_.push_back({L"Leave linked group",12});}
@@ -344,6 +358,7 @@ private:
         if(kind==2)edit(ParameterId::Reference,normalize(ParameterId::Reference,value),true);
         if(kind==3&&value==1)edit(ParameterId::ExactMidi,state_.config.get(ParameterId::ExactMidi)?0.:1.,true);
         if(kind==3&&value==2&&state_.fresh&&state_.music.mask)edit(ParameterId::ManualMask,normalize(ParameterId::ManualMask,state_.music.mask),true);
+        if(kind==3&&value==3){beginNumeric(ParameterId::Sustain);return;}
         if(kind==3&&value>=10){groupAction(value);return;}
         if(kind==4&&value==-1){presetFile(false);return;}
         if(kind==4&&value>=100){
@@ -379,10 +394,20 @@ private:
         if(scale.contains(px,py)||key.contains(px,py)){menu(1,scale.contains(px,py)?scale:key);return;}
         if(reference.contains(px,py)){menu(2,reference);return;}
         if(advanced.contains(px,py)){menu(3,advanced);return;}
-        if(bypass.contains(px,py)){edit(ParameterId::Bypass,state_.config.get(ParameterId::Bypass)?0.:1.,true);return;}
+        if(!state_.hostCaption&&bypass.contains(px,py)){edit(ParameterId::Bypass,state_.config.get(ParameterId::Bypass)?0.:1.,true);return;}
         if(stabilizer.contains(px,py)){edit(ParameterId::Stabilizer,normalize(ParameterId::Stabilizer,std::clamp(int((px-24)/70),0,3)),true);return;}
         if(resetMask.contains(px,py)){edit(ParameterId::ManualMask,1,true);return;}
         const int note=hitKey(px,py);if(note>=0){const int mask=int(state_.config.get(ParameterId::ManualMask))^(1<<note);edit(ParameterId::ManualMask,normalize(ParameterId::ManualMask,mask),true);}
+    }
+    void render(HDC dc){
+        if(!dc||!hwnd_)return;RECT r{};GetClientRect(hwnd_,&r);
+        if(r.right<=0||r.bottom<=0)return;
+        try{
+            if(!buffer_||buffer_->GetWidth()!=static_cast<UINT>(r.right)||buffer_->GetHeight()!=static_cast<UINT>(r.bottom))
+                buffer_=std::make_unique<Gdiplus::Bitmap>(r.right,r.bottom,PixelFormat32bppPARGB);
+            {Gdiplus::Graphics off(buffer_.get());off.ScaleTransform(float(r.right)/width,float(r.bottom)/height);surface_.paint(off,state_);paintWorkflow(off);paintPopup(off);}
+            Gdiplus::Graphics on(dc);on.SetCompositingMode(Gdiplus::CompositingModeSourceCopy);on.SetInterpolationMode(Gdiplus::InterpolationModeNearestNeighbor);on.DrawImage(buffer_.get(),Gdiplus::Rect(0,0,r.right,r.bottom),0,0,r.right,r.bottom,Gdiplus::UnitPixel);
+        }catch(...){FillRect(dc,&r,static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));}
     }
     static LRESULT CALLBACK windowProc(HWND window,UINT msg,WPARAM w,LPARAM l){
         auto* self=reinterpret_cast<NativeEditor*>(GetWindowLongPtrW(window,GWLP_USERDATA));
@@ -390,27 +415,32 @@ private:
         if(!self)return DefWindowProcW(window,msg,w,l);
         switch(msg){
         case WM_ERASEBKGND:return 1;
-        case WM_PAINT:{PAINTSTRUCT ps;HDC dc=BeginPaint(window,&ps);RECT r{};GetClientRect(window,&r);
-            if(r.right>0&&r.bottom>0){
-                try{
-                    if(!self->buffer_||self->buffer_->GetWidth()!=static_cast<UINT>(r.right)||self->buffer_->GetHeight()!=static_cast<UINT>(r.bottom))
-                        self->buffer_=std::make_unique<Gdiplus::Bitmap>(r.right,r.bottom,PixelFormat32bppPARGB);
-                    {Gdiplus::Graphics off(self->buffer_.get());off.ScaleTransform(float(r.right)/width,float(r.bottom)/height);self->surface_.paint(off,self->state_);self->paintWorkflow(off);self->paintPopup(off);}
-                    Gdiplus::Graphics on(dc);on.SetCompositingMode(Gdiplus::CompositingModeSourceCopy);on.SetInterpolationMode(Gdiplus::InterpolationModeNearestNeighbor);on.DrawImage(self->buffer_.get(),Gdiplus::Rect(0,0,r.right,r.bottom),0,0,r.right,r.bottom,Gdiplus::UnitPixel);
-                }catch(...){FillRect(dc,&r,static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));}
-            }EndPaint(window,&ps);return 0;}
+        case WM_PAINT:{PAINTSTRUCT ps;HDC dc=BeginPaint(window,&ps);self->render(dc);EndPaint(window,&ps);return 0;}
+        case WM_PRINTCLIENT:self->render(reinterpret_cast<HDC>(w));return 0;
         case WM_TIMER:self->refresh();return 0;
-        case WM_LBUTTONDOWN:self->click(GET_X_LPARAM(l),GET_Y_LPARAM(l));return 0;
+        case WM_LBUTTONDOWN:{
+            auto [x,y]=self->logical(GET_X_LPARAM(l),GET_Y_LPARAM(l));const auto cap=self->captionHit(x,y);
+            if(cap>=0){self->captionPressed_=self->hoverControl_=cap;SetCapture(window);InvalidateRect(window,nullptr,FALSE);return 0;}
+            if(self->state_.hostCaption&&x<250&&y<60&&self->popupKind_<0){self->controller->requestHostDrag();return 0;}
+            self->click(GET_X_LPARAM(l),GET_Y_LPARAM(l));return 0;}
         case WM_RBUTTONDOWN:{auto [x,y]=self->logical(GET_X_LPARAM(l),GET_Y_LPARAM(l));const int note=hitKey(x,y);if(note>=0){self->controller->audition(unsigned(60+note));return 0;}break;}
         case WM_LBUTTONDBLCLK:{auto [x,y]=self->logical(GET_X_LPARAM(l),GET_Y_LPARAM(l));const auto id=dialAt(x,y);if(static_cast<unsigned>(id)){self->beginNumeric(id);return 0;}if(reference.contains(x,y)){self->beginNumeric(ParameterId::Reference);return 0;}break;}
         case WM_CHAR:if(static_cast<unsigned>(self->numericId_)){self->numericChar(wchar_t(w));return 0;}break;
         case WM_KEYDOWN:if(w==VK_ESCAPE&&self->popupKind_>=0){self->dismiss();return 0;}if(static_cast<unsigned>(self->numericId_)){if(w==VK_ESCAPE)self->endNumeric(false);return 0;}if(GetKeyState(VK_CONTROL)&0x8000){if(w=='Z'||w=='Y'){self->historyAction(w=='Y');return 0;}}break;
         case WM_KILLFOCUS:if(self->popupKind_>=0)self->dismiss();self->endNumeric(false);self->tip_=nullptr;break;
-        case WM_MOUSELEAVE:self->tip_=nullptr;InvalidateRect(window,nullptr,FALSE);return 0;
-        case WM_MOUSEMOVE:{auto [x,y]=self->logical(GET_X_LPARAM(l),GET_Y_LPARAM(l));const auto tip=self->tooltip(x,y);if(tip!=self->tip_){self->tip_=tip;self->tipSince_=GetTickCount64();self->tipX_=x;self->tipY_=y;}TRACKMOUSEEVENT track{sizeof(TRACKMOUSEEVENT),TME_LEAVE,window,0};TrackMouseEvent(&track);}if(self->popupKind_>=0){auto [x,y]=self->logical(GET_X_LPARAM(l),GET_Y_LPARAM(l));const int i=self->menuHit(x,y);if(i!=self->popupHover_){self->popupHover_=i;InvalidateRect(window,nullptr,FALSE);}return 0;}if(static_cast<unsigned>(self->drag_)){auto [x,y]=self->logical(GET_X_LPARAM(l),GET_Y_LPARAM(l));(void)x;self->edit(self->drag_,self->dragStart_+(self->dragY_-y)/((w&MK_SHIFT)?1000.:200.),false);}return 0;
+        case WM_MOUSELEAVE:self->tip_=nullptr;self->hoverControl_=-1;InvalidateRect(window,nullptr,FALSE);return 0;
+        case WM_MOUSEMOVE:{auto [x,y]=self->logical(GET_X_LPARAM(l),GET_Y_LPARAM(l));const auto cap=self->captionHit(x,y);if(cap!=self->hoverControl_){self->hoverControl_=cap;InvalidateRect(window,nullptr,FALSE);}const auto tip=self->tooltip(x,y);if(tip!=self->tip_){self->tip_=tip;self->tipSince_=GetTickCount64();self->tipX_=x;self->tipY_=y;}TRACKMOUSEEVENT track{sizeof(TRACKMOUSEEVENT),TME_LEAVE,window,0};TrackMouseEvent(&track);}if(self->popupKind_>=0){auto [x,y]=self->logical(GET_X_LPARAM(l),GET_Y_LPARAM(l));const int i=self->menuHit(x,y);if(i!=self->popupHover_){self->popupHover_=i;InvalidateRect(window,nullptr,FALSE);}return 0;}if(static_cast<unsigned>(self->drag_)){auto [x,y]=self->logical(GET_X_LPARAM(l),GET_Y_LPARAM(l));(void)x;self->edit(self->drag_,self->dragStart_+(self->dragY_-y)/((w&MK_SHIFT)?1000.:200.),false);}return 0;
         case WM_MOUSEWHEEL:{POINT p{GET_X_LPARAM(l),GET_Y_LPARAM(l)};ScreenToClient(window,&p);auto [x,y]=self->logical(p.x,p.y);const auto id=dialAt(x,y);if(static_cast<unsigned>(id)){const double delta=double(GET_WHEEL_DELTA_WPARAM(w))/WHEEL_DELTA;self->edit(id,normalize(id,self->state_.config.get(id)+delta),true);return 0;}if(reference.contains(x,y)){self->edit(ParameterId::Reference,normalize(ParameterId::Reference,self->state_.config.get(ParameterId::Reference)+(GET_WHEEL_DELTA_WPARAM(w)>0?1:-1)),true);return 0;}break;}
-        case WM_LBUTTONUP:self->finishDrag();if(GetCapture()==window)ReleaseCapture();return 0;
-        case WM_CAPTURECHANGED:self->finishDrag();return 0;
+        case WM_LBUTTONUP:{
+            const auto cap=self->captionPressed_;self->captionPressed_=-1;
+            if(cap>=0){auto [x,y]=self->logical(GET_X_LPARAM(l),GET_Y_LPARAM(l));const bool activate=self->captionHit(x,y)==cap;
+                if(GetCapture()==window)ReleaseCapture();InvalidateRect(window,nullptr,FALSE);
+                if(activate&&cap==1)self->controller->requestHostClose();
+                else if(activate&&cap==0&&(self->state_.captionPower==0||self->state_.captionPower==1))
+                    {self->controller->setHostCaptionBypass(self->state_.captionPower==0);self->refresh(true);}
+                return 0;}
+            self->finishDrag();if(GetCapture()==window)ReleaseCapture();return 0;}
+        case WM_CAPTURECHANGED:self->captionPressed_=-1;self->finishDrag();InvalidateRect(window,nullptr,FALSE);return 0;
         case WM_NCDESTROY:self->finishDrag();SetWindowLongPtrW(window,GWLP_USERDATA,0);self->hwnd_=nullptr;break;
         default:break;
         }return DefWindowProcW(window,msg,w,l);

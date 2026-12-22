@@ -48,7 +48,7 @@ inline bool decodeOrb(std::uint64_t packet,unsigned serial,OrbLevels& target)noe
 inline bool smoothOrb(OrbLevels& current,const OrbLevels& target,float dt)noexcept{
     bool changed=false;
     for(unsigned i=0;i<current.size();++i){
-        const float k=1-std::exp(-std::clamp(dt,0.f,.1f)/(target[i]>current[i]?.035f:.115f));
+        const float k=1-std::exp(-std::clamp(dt,0.f,.1f)/(target[i]>current[i]?.075f:.220f));
         const float next=std::abs(target[i]-current[i])<.003f?target[i]:current[i]+k*(target[i]-current[i]);
         changed|=next!=current[i];current[i]=next;
     }return changed;
@@ -83,7 +83,7 @@ struct RibbonMotion {
         while(remainder>=trailStep){
             remainder-=trailStep;
             const float level=std::clamp(std::max(orbMean(levels,false),orbMean(levels,true)),0.f,1.f);
-            phase=std::fmod(phase+trailStep*(1.7f+2.3f*level),2.f*std::numbers::pi_v<float>);
+            phase=std::fmod(phase+trailStep*(1.1f+1.5f*level),2.f*std::numbers::pi_v<float>);
             RibbonPose p{levels,phase,level,std::clamp(cents,-100.f,100.f),std::clamp(wet,0.f,1.f)};
             head=(head+1)%trailCount;poses[head]=p;
         }
@@ -135,6 +135,22 @@ struct EnergyHistory {
     }
     void append(const OrbLevels& levels)noexcept{
         for(unsigned i=0;i<orbBins;++i)push(unsigned(std::lround(std::clamp(levels[i],0.f,1.f)*15)),unsigned(std::lround(std::clamp(levels[i+orbBins],0.f,1.f)*15)));
+    }
+    // Two observed peak pools per 50-ms telemetry packet instead of six
+    // columns; a longer calmer history, with real transient energy retained.
+    void appendCalm(const OrbLevels& levels)noexcept{
+        for(unsigned bin=0;bin<2;++bin){
+            float in=0,out=0;
+            for(unsigned k=0;k<3;++k){
+                in=std::max(in,levels[bin*3+k]);out=std::max(out,levels[orbBins+bin*3+k]);
+            }
+            push(unsigned(std::lround(std::clamp(in,0.f,1.f)*15)),
+                 unsigned(std::lround(std::clamp(out,0.f,1.f)*15)));
+        }
+    }
+    void gapCalm(unsigned packets)noexcept{
+        if(packets>=columns/2+1){*this={};return;}
+        for(unsigned i=0;i<packets*2;++i)push(0,0);
     }
     void gap(unsigned packets)noexcept{
         if(packets>=columns/orbBins+1){*this={};return;}
