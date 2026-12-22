@@ -84,9 +84,14 @@ public:
             const auto mask=target.source==EffectiveSource::Music?guide.mask:
                 target.source==EffectiveSource::Midi?midi.mask():static_cast<std::uint16_t>(cfg.get(ParameterId::ManualMask));
             const auto contextEpoch=target.source==EffectiveSource::Music?epoch:0;
-            // Explicit authority changes always invalidate the previous lock.
+            // A chord may add/remove unrelated passing tones without
+            // invalidating the current melody note. Preserve its gesture
+            // through same-source mask updates only while still admissible.
+            const bool keepMusicIdentity=target.source==EffectiveSource::Music&&heldSource_==EffectiveSource::Music&&
+                heldNote_>=0&&heldEpoch_==contextEpoch&&(mask&(1u<<(heldNote_%12)))!=0;
+            // Source/epoch/mode changes, or removal of the held note, reset.
             if(exact){clearIdentity();target=raw;}
-            else if(heldNote_<0||heldSource_!=target.source||heldMask_!=mask||heldEpoch_!=contextEpoch||
+            else if(heldNote_<0||heldSource_!=target.source||(!keepMusicIdentity&&heldMask_!=mask)||heldEpoch_!=contextEpoch||
                     heldMode_!=cfg.get(ParameterId::Source)){
                 clearIdentity();identityChanged=true;heldNote_=target.target.note;heldSource_=target.source;
                 heldMask_=mask;heldEpoch_=contextEpoch;heldMode_=cfg.get(ParameterId::Source);
@@ -117,6 +122,7 @@ public:
                 }
             }else{challenger_=-1;challengeAge_=0;}
             if(!exact){
+                heldMask_=mask;
                 target={{heldNote_,true},heldSource_};
                 // Do not bend a moving gesture back toward the old note.
                 // Keep the prior detune offset, then gently release on a

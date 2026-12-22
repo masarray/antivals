@@ -8,14 +8,14 @@ int main(){
     Surface surface;if(!surface.open()){std::cerr<<"asset open failed\n";return 1;}
     EditorState state;
     const CLSID png={0x557cf406,0x1a04,0x11d3,{0x9a,0x73,0,0,0xf8,0x1e,0xf3,0x2e}};
-    auto render=[&](const wchar_t* file,int scale){
-        Gdiplus::Bitmap b(width*scale,height*scale,PixelFormat32bppPARGB);
+    auto render=[&](const wchar_t* file,float scale){
+        Gdiplus::Bitmap b(int(std::lround(width*scale)),int(std::lround(height*scale)),PixelFormat32bppPARGB);
         {Gdiplus::Graphics g(&b);g.ScaleTransform(float(scale),float(scale));surface.paint(g,state);}
         if(b.GetLastStatus()!=Gdiplus::Ok||b.Save(file,&png)!=Gdiplus::Ok)return false;
         return true;
     };
     for(int i=0;i<60;++i)state.ribbonMotion.advance(OrbLevels{},0,0,trailStep);
-    if(!render(L"ui-default.png",1))return 1;
+    if(!render(L"ui-default.png",1)||!render(L"ui-default-compact.png",.8f))return 1;
     state.config.set(antivals::ParameterId::Speed,12);
     state.config.set(antivals::ParameterId::Amount,100);
     state.config.set(antivals::ParameterId::Sustain,-100);
@@ -30,7 +30,15 @@ int main(){
         state.energyHistory.push(unsigned(std::lround(15*a)),unsigned(std::lround(15*b)));
     }
     for(int i=0;i<60;++i)state.ribbonMotion.advance(state.orb,state.ribbonCents,state.ribbonWet,trailStep);
-    if(!render(L"ui-active.png",1)||!render(L"ui-active-200.png",2))return 1;
+    if(!render(L"ui-active.png",1)||!render(L"ui-active-200.png",2)||!render(L"ui-active-compact.png",.8f))return 1;
+    // FollowMusic must visibly distinguish a weak/unqualified reference
+    // from an accepted guide, even if the last detector mask is retained.
+    state.config.set(antivals::ParameterId::Source,2);
+    state.music={scaleMask(4,true),42,true,false,true};state.wet=0;
+    if(!render(L"ui-follow-waiting-compact.png",.8f))return 1;
+    state.music.following=true;state.wet=96;
+    if(!render(L"ui-follow-active-compact.png",.8f))return 1;
+    state.config.set(antivals::ParameterId::Source,0);state.music={};
     // Cache-warm active animation measurement, not PNG compression time.
     Gdiplus::Bitmap bench(width,height,PixelFormat32bppPARGB);
     std::array<double,120> ms{};
@@ -51,6 +59,6 @@ int main(){
     }
     for(unsigned i=0;i<trailCount+2;++i)state.ribbonMotion.advance(OrbLevels{},0,0,trailStep);
     state.orb={};state.energyHistory={};state.ribbonCents=state.ribbonWet=0;state.fresh=false;state.config.set(antivals::ParameterId::Bypass,1);
-    if(!render(L"ui-bypass.png",1))return 1;
+    if(!render(L"ui-bypass.png",1)||!render(L"ui-bypass-compact.png",.8f))return 1;
     std::cout<<"native renderer snapshots written (offscreen, not host integration)\n";
 }

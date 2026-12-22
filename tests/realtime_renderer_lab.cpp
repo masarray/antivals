@@ -144,6 +144,29 @@ int main(){
     for(std::size_t i=0;i<x.size();++i)check(e.push(x[i])==(i>=e.latency()?x[i-e.latency()]:0),"engine dry exact");
     e.reset();check(e.set(ParameterId::Bypass,0),"active");check(e.set(ParameterId::Amount,0),"zero amount");
     for(std::size_t i=0;i<x.size();++i)check(e.push(x[i])==(i>=e.latency()?x[i-e.latency()]:0),"amount zero exact");
+    // The real 8ms renderer must remain exact delayed dry in FollowMusic
+    // without a valid guide, even when the saved manual mask conflicts.
+    for(int rate:{44100,48000,96000}){
+        EngineCore guide;check(guide.prepare(rate),"follow prepare");
+        check(guide.set(ParameterId::Source,2)&&guide.set(ParameterId::ManualMask,1u<<0)&&
+            guide.set(ParameterId::Amount,100),"follow conflict setup");
+        std::vector<float> in(rate/2);
+        for(int i=0;i<int(in.size());++i){
+            in[i]=float(.35*std::sin(2*std::numbers::pi*233*i/rate));
+            check(guide.push(in[i])==(i>=int(guide.latency())?in[i-guide.latency()]:0.f),
+                "unqualified FollowMusic exact dry, never wrong manual pull");
+            check(guide.latest().source==EffectiveSource::Dry&&guide.latest().wetMix==0,"unqualified FollowMusic telemetry");
+        }
+        check(guide.latency()==unsigned(std::ceil(rate*.008)),"FollowMusic retains latency");
+        const auto start=guide.latest().sample;
+        guide.setMusic({4,start,1u<<9,.95},4);
+        for(int i=0;i<rate/3;++i)guide.push(float(.35*std::sin(2*std::numbers::pi*233*i/rate)));
+        check(guide.latest().source==EffectiveSource::Music&&guide.latest().wetMix>.9,"qualified FollowMusic resumes correction");
+        guide.setMusic({},0);
+        for(int i=0;i<rate/10;++i)guide.push(float(.35*std::sin(2*std::numbers::pi*233*i/rate)));
+        check(guide.latest().source==EffectiveSource::Dry&&guide.latest().wetMix==0&&guide.latest().rendererFaults==0,
+            "lost guide returns to uncorrected audio");
+    }
     r.prepare(48000);for(int i=0;i<10000;++i){float in=i==5000?std::numeric_limits<float>::infinity():.5f;check(std::isfinite(r.push(in,0,1,false)),"invalid recovery");}
     check(r.faults()==1,"invalid sample counted");
     std::cout<<"engine_bytes="<<sizeof(e)<<" renderer_bytes="<<sizeof(r)<<" latency_samples="<<e.latency()<<" integrated_hz="<<corrected<<'\n';

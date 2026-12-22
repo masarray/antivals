@@ -54,7 +54,7 @@ int main(){
     check(cfg.set(ParameterId::ExactMidi,1)&&chooseTarget(cfg,60.2,midi,guide,7,1050,100).target.note==72,"MIDI exact");
     midi.reset();check(chooseTarget(cfg,60.2,midi,guide,7,1050,100).source==EffectiveSource::Manual,"MIDI empty fallback");
     check(cfg.set(ParameterId::Source,2)&&chooseTarget(cfg,66,midi,guide,7,1050,100).source==EffectiveSource::Music,"follow music");
-    check(chooseTarget(cfg,66,midi,guide,8,1050,100).source==EffectiveSource::Manual&&chooseTarget(cfg,66,midi,guide,7,1200,100).source==EffectiveSource::Manual,"epoch and TTL");
+    check(chooseTarget(cfg,66,midi,guide,8,1050,100).source==EffectiveSource::Dry&&chooseTarget(cfg,66,midi,guide,7,1200,100).source==EffectiveSource::Dry,"epoch and TTL abstain");
     check(cfg.set(ParameterId::Source,1)&&chooseTarget(cfg,66,midi,guide,7,1050,100).source==EffectiveSource::Manual,"Listen advisory");
     check(cfg.set(ParameterId::Bypass,1)&&chooseTarget(cfg,66,midi,guide,7,1050,100).source==EffectiveSource::Dry,"bypass authority");
     for(int i=0;i<255;++i){check(midi.noteOn(0,60,100),"count capacity");}

@@ -69,6 +69,27 @@ int main(){
     check(noteFrames>0,"50ms intentional step not swallowed");
     for(int i=0;i<10;++i)step(69);
     check(step(69).target.target.note==69,"rapid return");
+    // A borrowed chord alters the allowed mask while a singer glides
+    // through several notes. It must not quantize a new intermediate note
+    // while the previous melody note remains valid in the same guide.
+    n.reset();frame=0;c.set(ParameterId::Source,2);
+    constexpr std::uint16_t cMajor=(1u<<0)|(1u<<2)|(1u<<4)|(1u<<5)|(1u<<7)|(1u<<9)|(1u<<11);
+    auto musicStep=[&](double m,std::uint16_t mask,std::uint64_t epoch=7){
+        const auto stamp=++frame*240;
+        return n.update(p(midiToHz(m)),stamp,c,midi,{epoch,stamp,mask,.95},epoch,48000);
+    };
+    for(int i=0;i<100;++i)musicStep(69.2,cMajor);
+    for(int i=1;i<=70;++i){
+        const auto mask=std::uint16_t(i<50?cMajor:cMajor|(1u<<8));
+        const auto o=musicStep(69.2+7.*i/70,mask);
+        check(o.target.target.note==69,"same-source chord extension preserves glide identity");
+    }
+    for(int i=0;i<15;++i)musicStep(76.2,cMajor|(1u<<8));
+    check(musicStep(76.2,cMajor|(1u<<8)).target.target.note==76,"chord-aware glide lands");
+    const auto withoutE=std::uint16_t(cMajor&~(1u<<4));
+    check(musicStep(76.2,withoutE).target.target.note!=76,"removed pitch loses authority");
+    check(musicStep(76.2,1u<<0,8).target.target.note%12==0,"new source epoch changes authority");
+    c.set(ParameterId::Source,0);
     // Actual streaming candidates from PCM, including gain and harmonic
     // changes, followed by a true octave change and an unvoiced tail.
     for(int rate:{44100,48000,96000}){

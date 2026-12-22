@@ -35,8 +35,12 @@ int main(){
     Config c;c.set(ParameterId::ManualMask,1<<9);c.set(ParameterId::Source,2);MidiTargets midi;
     check(chooseTarget(c,64.2,midi,accepted,ref.epoch(),accepted.endSample,48000).source==EffectiveSource::Music,"Follow authority");
     c.set(ParameterId::Source,1);check(chooseTarget(c,64.2,midi,accepted,ref.epoch(),accepted.endSample,48000).source==EffectiveSource::Manual,"Listen advisory only");
-    c.set(ParameterId::Source,2);check(chooseTarget(c,64.2,midi,accepted,ref.epoch()+1,accepted.endSample,48000).source==EffectiveSource::Manual,"wrong source epoch fallback");
-    check(chooseTarget(c,64.2,midi,accepted,ref.epoch(),accepted.endSample+48001,48000).source==EffectiveSource::Manual,"stale fallback");
+    c.set(ParameterId::Source,2);check(chooseTarget(c,64.2,midi,accepted,ref.epoch()+1,accepted.endSample,48000).source==EffectiveSource::Dry,"wrong source epoch abstains");
+    check(chooseTarget(c,64.2,midi,accepted,ref.epoch(),accepted.endSample+48001,48000).source==EffectiveSource::Dry,"stale guide abstains");
+    check(!chooseTarget(c,64.2,midi,{},0,accepted.endSample,48000).target.valid,"missing route abstains");
+    auto weak=accepted;weak.confidence=.79;
+    check(!chooseTarget(c,64.2,midi,weak,ref.epoch(),accepted.endSample,48000).target.valid,"uncertain guide abstains");
+    check(!chooseTarget(c,64.2,midi,accepted,ref.epoch(),accepted.endSample-1,48000).target.valid,"future guide abstains");
     ref.push(std::numeric_limits<float>::quiet_NaN(),0,false,48000*6+1);check(ref.latest().mask==0,"invalid reference clears");
     std::mt19937 rng(42);std::uniform_real_distribution<float> noise(-.5f,.5f);
     ref.reset();for(int i=0;i<48000*6;++i){const float x=noise(rng);ref.push(x,-x,true,i+1);check(ref.latest().mask==0,"noise abstains");}

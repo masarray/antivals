@@ -328,11 +328,21 @@ int main(int argc,char** argv){
  m=ui::unpackMusic(relay->music);check(m.routed&&!m.mask&&!m.following,"transport seek invalidation");
  data.processContext=nullptr;
  data.numInputs=1;
- for(int i=0;i<20;++i)check(audio->process(data)==kResultOk,"reference removed fallback");
+ // A disconnected reference must not impose the saved A-only mask on
+ // this E-flat-adjacent performance. Test actual aligned dry stereo PCM
+ // after the short release, not just the guide's status indicator.
+ for(int block=0;block<20;++block){
+   for(int i=0;i<256;++i){input[i]=float(.5*std::sin(2*std::numbers::pi*321*sample++/48000.));rightIn[i]=-input[i];}
+   check(audio->process(data)==kResultOk,"reference removed dry");
+   if(block>=8)for(int i=0;i<256;++i){
+      const float expected=float(.5*std::sin(2*std::numbers::pi*321*(sample-256+i-384)/48000.));
+      check(output[i]==expected&&rightOut[i]==-expected,"route loss preserves dry 8ms PCM");
+   }
+ }
  Sleep(55);SendMessageW(musicChild,WM_TIMER,1,0);
- m=ui::unpackMusic(relay->music);check(!m.routed&&!m.mask&&!m.following,"missing reference immediately falls back");
+ m=ui::unpackMusic(relay->music);check(!m.routed&&!m.mask&&!m.following,"missing reference suspends correction");
  check(musicView->removed()==kResultTrue,"reference view remove");musicView=nullptr;
- std::cout<<"music reference aux C-major mask=0xab5, guided output Hz="<<guidedHz<<", no leakage, route-loss fallback PASS\n";
+ std::cout<<"music reference aux C-major mask=0xab5, guided output Hz="<<guidedHz<<", no leakage, route-loss aligned dry PASS\n";
  DestroyWindow(parent);controller->setComponentHandler(nullptr);
  controllerPeer->disconnect(processorPeer);processorPeer->disconnect(relay.get());relay->disconnect(controllerPeer);
  audio->setProcessing(false);component->setActive(false);controller->terminate();component->terminate();

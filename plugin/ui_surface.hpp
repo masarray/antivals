@@ -9,6 +9,7 @@
 #include <memory>
 #include <string>
 #include "../model/editor_vm.hpp"
+#include "ribbon_point_cache.hpp"
 namespace antivals::ui {
 class Surface {
 public:
@@ -22,6 +23,7 @@ private:
     mutable std::unique_ptr<Gdiplus::Bitmap> staticLayer_;
     mutable Config cachedConfig_{};mutable int cachedDetected_{-1};mutable bool staticValid_{};
     void paintStatic(Gdiplus::Graphics&,const EditorState&)const;
+    mutable RibbonPointCache<Gdiplus::PointF> ribbonPoints_;
     mutable std::array<std::unique_ptr<Gdiplus::Bitmap>,2> historyStrips_{};
     mutable EnergyHistory cachedHistory_{};
     mutable bool historyValid_{};

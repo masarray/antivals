@@ -75,10 +75,16 @@ inline TargetDecision chooseTarget(const Config& config,double pitch,const MidiT
         auto n=config.get(ParameterId::ExactMidi)!=0?midi.nearestExact(pitch):nearestScale(pitch,midi.mask());
         if(n.valid)return {n,EffectiveSource::Midi};
     }
-    if(mode==SourceMode::FollowMusic && expectedEpoch!=0 && guide.epoch==expectedEpoch &&
-       guide.endSample<=now && now-guide.endSample<=maxAge && std::isfinite(guide.confidence)&&
-       guide.confidence>=.8&&guide.confidence<=1){
-        auto n=nearestScale(pitch,guide.mask);if(n.valid)return {n,EffectiveSource::Music};
+    if(mode==SourceMode::FollowMusic){
+        if(expectedEpoch!=0 && guide.epoch==expectedEpoch &&
+           guide.endSample<=now && now-guide.endSample<=maxAge && std::isfinite(guide.confidence)&&
+           guide.confidence>=.8&&guide.confidence<=1){
+            auto n=nearestScale(pitch,guide.mask);if(n.valid)return {n,EffectiveSource::Music};
+        }
+        // In FollowMusic, an absent or ambiguous guide has no corrective
+        // authority. Do not pull the singer to a possibly unrelated saved
+        // manual scale. Let the delayed dry path preserve their performance.
+        return {};
     }
     auto n=nearestScale(pitch,manual);return {n,n.valid?EffectiveSource::Manual:EffectiveSource::Dry};
 }

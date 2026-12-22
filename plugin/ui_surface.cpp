@@ -6,13 +6,13 @@
 namespace antivals::ui {
 using namespace Gdiplus;
 namespace {
-const Color whiteInk(255,232,226,241),muted(255,184,174,201),accent(255,168,235,226);
+const Color whiteInk(255,232,226,241),muted(255,184,174,201),accent(255,105,255,218);
 const wchar_t* notes[]={L"C",L"C\u266f",L"D",L"D\u266f",L"E",L"F",L"F\u266f",L"G",L"G\u266f",L"A",L"A\u266f",L"B"};
 const wchar_t* sources[]={L"Manual",L"Listen",L"Music",L"MIDI"};
-void label(Graphics& g,const wchar_t* s,float x,float y,float w,float h,float size,Color color,bool center=true){
-    Font f(L"Segoe UI",size,FontStyleRegular,UnitPixel);
+void label(Graphics& g,const wchar_t* s,float x,float y,float w,float h,float size,Color color,bool center=true,bool bold=false,bool right=false){
+    Font f(bold?L"Segoe UI":L"Segoe UI Semibold",size,bold?FontStyleBold:FontStyleRegular,UnitPixel);
     SolidBrush b(color);StringFormat fmt;
-    fmt.SetAlignment(center?StringAlignmentCenter:StringAlignmentNear);
+    fmt.SetAlignment(right?StringAlignmentFar:center?StringAlignmentCenter:StringAlignmentNear);
     fmt.SetLineAlignment(StringAlignmentCenter);fmt.SetFormatFlags(StringFormatFlagsNoWrap);
     g.DrawString(s,-1,&f,RectF(x,y,w,h),&fmt,&b);
 }
@@ -28,15 +28,27 @@ void crop(Graphics& g,Bitmap& atlas,antivals::ui::Rect dest,int x,int y,int w,in
 template<std::size_t N>void ring(Graphics& g,const Tick(&ticks)[N],double value){
     const auto n=static_cast<std::size_t>(std::clamp(std::llround(value*N),0ll,static_cast<long long>(N)));
     for(std::size_t i=0;i<n;++i){
-        const double a=double(i)/N;Pen p(Color(255,static_cast<BYTE>(219-42*a),static_cast<BYTE>(205-61*a),static_cast<BYTE>(250-6*a)),ticks[i].width);
+        const double a=double(i)/N;
+        const BYTE r=static_cast<BYTE>(178+70*a),gc=static_cast<BYTE>(181-56*a);
+        // Static surface cache: two inexpensive luminous strokes, no blur.
+        Pen glow(Color(52,r,gc,255),ticks[i].width+2.6f);
+        Pen p(Color(255,r,gc,255),ticks[i].width+.38f);
+        g.DrawLine(&glow,ticks[i].x1,ticks[i].y1,ticks[i].x2,ticks[i].y2);
         g.DrawLine(&p,ticks[i].x1,ticks[i].y1,ticks[i].x2,ticks[i].y2);
     }
 }
-void digits(Graphics& g,Bitmap& atlas,int value,int cx,int top,double glyphScale){
-    const auto s=std::to_wstring(value);
-    const int h=int(std::round(37*glyphScale)),w=int(std::round(18*glyphScale)),step=int(std::round(22*glyphScale));
-    const int start=cx-(int(s.size()-1)*step+w)/2;
-    for(std::size_t i=0;i<s.size();++i){int d=s[i]==L'-'?10:s[i]-L'0';crop(g,atlas,{start+int(i)*step,top,w,h},d*24+2,850,18,37);}
+void digits(Graphics& g,int value,int cx,int top,double glyphScale){
+    const auto text=std::to_wstring(value);const float scale=float(glyphScale),step=22*scale;
+    const float start=float(cx)-(float(text.size()-1)*step+18*scale)*.5f;
+    SolidBrush lit(Color(255,255,247,255)),unlit(Color(155,57,52,65));
+    for(unsigned i=0;i<text.size();++i){
+        const unsigned mask=digitMasks[text[i]==L'-'?10:unsigned(text[i]-L'0')];
+        for(unsigned seg=0;seg<7;++seg){
+            const auto& shape=digitSegments[seg];PointF pts[6];
+            for(unsigned j=0;j<shape.count;++j)pts[j]=PointF(start+i*step+shape.points[j][0]*scale,top+shape.points[j][1]*scale);
+            g.FillPolygon(mask&(1u<<seg)?&lit:&unlit,pts,shape.count);
+        }
+    }
 }
 }
 Surface::~Surface(){staticLayer_.reset();for(auto& strip:historyStrips_)strip.reset();atlas_.reset();if(stream_)stream_->Release();if(token_)GdiplusShutdown(token_);}
@@ -74,8 +86,11 @@ void Surface::paintHistory(Graphics& g,const EnergyHistory& history)const{
         for(unsigned row=0;row<2;++row)for(unsigned col=0;col<EnergyHistory::columns;++col){
             const float level=history.smoothAt(row,col);
             const float blend=std::clamp((level-.4f)/.6f,0.f,1.f);
-            const BYTE alpha=BYTE(std::lround(220.f*level*level));
-            const BYTE r=BYTE(179.f+(136.f-179.f)*blend),gc=BYTE(160.f+(220.f-160.f)*blend),b=BYTE(255.f+(230.f-255.f)*blend);
+            const BYTE alpha=BYTE(std::lround(242.f*level*(.43f+.57f*level)));
+            // Keep actual zero-energy cells dark; distinguish IN and OUT.
+            const BYTE r=BYTE(row?61.f+82.f*blend:158.f+85.f*blend);
+            const BYTE gc=BYTE(row?192.f+63.f*blend:85.f+75.f*blend);
+            const BYTE b=BYTE(row?228.f+17.f*blend:255.f);
             if(historyStrips_[row]->SetPixel(col,0,Color(alpha,r,gc,b))!=Ok){historyValid_=false;return;}
         }
         cachedHistory_=history;historyValid_=true;
@@ -93,6 +108,14 @@ void Surface::paintStatic(Graphics& g,const EditorState& s)const{
     g.SetInterpolationMode(InterpolationModeHighQualityBilinear);g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
     auto& a=*atlas_;const auto& c=s.config;
     crop(g,a,{0,0,width,height},0,0,width,height);
+    // All fixed captions are vector text at actual device scale.
+    for(const auto& t:staticCaptions){
+        const Color ink(255,BYTE(t.rgb>>16),BYTE(t.rgb>>8),BYTE(t.rgb));
+        const float span=t.anchor?240.f:std::min(260.f,float(width)-t.x);
+        const float x=t.anchor==1?t.x-span*.5f:t.anchor==2?t.x-span+2.f:t.x-2.f;
+        label(g,t.text,x,t.y-t.size*1.03f,span,t.size*1.24f,t.size,ink,t.anchor==1,t.bold,t.anchor==2);
+    }
+
     const auto src=std::clamp(int(c.get(ParameterId::Source)),0,3);
     label(g,sources[src],270,14,61,33,13,whiteInk,false);
     label(g,presetName(c),373,14,197,33,13,whiteInk);
@@ -114,10 +137,10 @@ void Surface::paintStatic(Graphics& g,const EditorState& s)const{
     ring(g,amountTicks,normalize(ParameterId::Amount,c.get(ParameterId::Amount)));
     ring(g,sustainTicks,normalize(ParameterId::Sustain,c.get(ParameterId::Sustain)));
     const double displayedSpeed=c.get(ParameterId::Speed)==0?-c.get(ParameterId::HardLead):c.get(ParameterId::Speed);
-    digits(g,a,int(std::lround(displayedSpeed)),139,255,1.10);
-    digits(g,a,int(std::lround(c.get(ParameterId::Amount))),941,174,.85);
+    digits(g,int(std::lround(displayedSpeed)),139,255,1.10);
+    digits(g,int(std::lround(c.get(ParameterId::Amount))),941,174,.85);
     const int sv=int(std::lround(c.get(ParameterId::Sustain)));
-    digits(g,a,sv,941,336,sv<=-100?.72:.85);
+    digits(g,sv,941,336,sv<=-100?.72:.85);
 
     const int detected=s.fresh&&s.telemetry.note>=0&&s.telemetry.note<=127?s.telemetry.note:-1;
     const wchar_t* st[]={L"Off",L"Short",L"Mid",L"Long"};
@@ -176,9 +199,7 @@ void Surface::paint(Graphics& g,const EditorState& s)const{
         const auto& pose=s.ribbonMotion.at(unsigned(age));
         const float alpha=ringOpacity(pose,unsigned(age));
         if(alpha<.018f)continue;
-        const RingGeometry geometry(pose);
-        std::array<PointF,ribbonSegments+1> points{};
-        for(int i=0;i<=ribbonSegments;++i){const auto p=geometry.point(i);points[i]=PointF(p.x,p.y);}
+        const auto& points=ribbonPoints_.resolve(s.ribbonMotion,unsigned(age));
         const auto opacity=BYTE(std::clamp(std::lround(255.f*alpha),0l,255l));
         Color colors[5];REAL positions[5];
         for(unsigned k=0;k<4;++k){const auto& stop=masterRibbonStops[k];colors[k]=Color(opacity,BYTE(stop.r),BYTE(stop.g),BYTE(stop.b));positions[k]=stop.position/1.1f;}
@@ -188,36 +209,44 @@ void Surface::paint(Graphics& g,const EditorState& s)const{
         Matrix transform(288.f*ringAspect,0.f,0.f,288.f,ringX-144.f*ringAspect,ringY-144.f);
         gradient.SetTransform(&transform);
         if(age==0){
-            Pen halo(Color(BYTE(12+12*pose.activity),104,128,240),12.f);g.DrawLines(&halo,points.data(),int(points.size()));
-            Pen glow(Color(BYTE(30+25*pose.activity),149,164,255),5.f);g.DrawLines(&glow,points.data(),int(points.size()));
-            Pen inner(Color(BYTE(45+25*pose.activity),194,204,255),2.7f);g.DrawLines(&inner,points.data(),int(points.size()));
+            Pen halo(Color(BYTE(17+31*pose.activity),94,123,255),13.f);g.DrawLines(&halo,points.data(),int(points.size()));
+            Pen glow(Color(BYTE(40+54*pose.activity),142,168,255),6.f);g.DrawLines(&glow,points.data(),int(points.size()));
+            Pen inner(Color(BYTE(61+53*pose.activity),207,222,255),3.3f);g.DrawLines(&inner,points.data(),int(points.size()));
         }
-        Pen line(&gradient,ringStroke(unsigned(age)));g.DrawLines(&line,points.data(),int(points.size()));
+        Pen line(&gradient,age?ringStroke(unsigned(age))+.14f:2.15f);g.DrawLines(&line,points.data(),int(points.size()));
     }
     if(noteDetected>=0){
         const auto note=std::wstring(notes[noteDetected%12])+std::to_wstring(noteDetected/12-1);
-        label(g,note.c_str(),272,240,500,80,65,whiteInk);
+        label(g,note.c_str(),ringX-250,238,500,82,72,whiteInk,true,true);
         const int value=s.detailed?s.renderedCents:s.telemetry.commandCents;
         auto cents=(value<0?std::wstring(L"\u2212"):value>0?std::wstring(L"+"):std::wstring())+std::to_wstring(std::abs(value))+L" cents";
-        label(g,cents.c_str(),272,316,500,31,18,Color(255,213,188,255));
+        label(g,cents.c_str(),ringX-250,316,500,31,18,Color(255,222,198,255));
         const auto status=isBypassed?std::wstring(L"BYPASSED"):s.detailed&&s.wet>0?std::wstring(L"CORRECTING"):std::wstring(L"DETECTED");
-        label(g,status.c_str(),272,346,500,18,10,accent);
+        label(g,status.c_str(),ringX-250,346,500,18,10,accent);
     }else{
-        label(g,L"\u2014",272,240,500,80,65,whiteInk);
-        label(g,s.fresh?L"No voiced input":L"Waiting for host pitch data",272,316,500,31,18,Color(255,213,188,255));
-        label(g,isBypassed?L"BYPASSED":s.fresh?L"LISTENING":L"NO TELEMETRY",272,346,500,18,10,muted);
+        label(g,L"\u2014",ringX-250,240,500,80,65,whiteInk);
+        label(g,s.fresh?L"No voiced input":L"Waiting for host pitch data",ringX-250,316,500,31,18,Color(255,222,198,255));
+        label(g,isBypassed?L"BYPASSED":s.fresh?L"LISTENING":L"NO TELEMETRY",ringX-250,346,500,18,10,muted);
     }
     if(src==1||src==2){
+        const bool follow=src==2;
+        const bool observed=s.fresh&&s.music.routed&&s.music.supported&&s.music.mask;
+        const bool qualified=observed&&(!follow||s.music.following);
         std::wstring status;
-        if(!s.fresh||!s.music.routed)status=L"Music reference not routed";
-        else if(!s.music.supported)status=L"Music reference unavailable";
-        else if(!s.music.mask)status=L"Analyzing music / manual fallback";
-        else {
+        if(!s.fresh||!s.music.routed)
+            status=follow?L"Choose a music source \u00b7 Correction waits":L"Music source not routed \u00b7 Manual scale";
+        else if(!s.music.supported)
+            status=follow?L"Music guide unavailable \u00b7 Correction waits":L"Music guide unavailable \u00b7 Manual scale";
+        else if(!qualified)
+            status=follow?L"Listening for music \u00b7 Correction waits":L"Analyzing music \u00b7 Manual scale";
+        else{
             const int root=majorRootForMask(int(s.music.mask));
-            status=s.music.following?L"Following ":L"Detected ";
+            status=follow?L"Following ":L"Detected ";
             if(root>=0)status+=std::wstring(notes[root])+L" maj / "+notes[(root+9)%12]+L" min";
+            else status+=L"music scale";
+            if(!follow)status+=L" \u00b7 Manual scale";
         }
-        label(g,status.c_str(),272,448,500,20,11,s.music.mask?accent:muted);
+        label(g,status.c_str(),ringX-250,448,500,20,11,qualified?accent:muted);
     }
     paintHistory(g,s.energyHistory);
 
