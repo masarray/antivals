@@ -79,6 +79,14 @@ for offset,width,opacity in ((4,12,.17),(3,7,.25),(2,3,.48)):
 # Retain the luminous wave; dial down broad atmosphere on black glass.
 for c in list(pitchLayer):
     if c.tag==tag("ellipse"):c.set("opacity",".30")
+# Exact editable Figma texture artwork. Four pre-baked path layers on the
+# graphite wings and exposed piano body; never on the optical glass or keys.
+brush=E.parse(master.with_name("brushed-graphite.svg")).getroot()
+grain=E.Element(tag("g"),{"id":"brushed-graphite","opacity":".47"})
+for shape in brush:
+    if shape.tag!=tag("path"):raise ValueError("unexpected brushed metal artwork")
+    grain.append(copy.deepcopy(shape))
+root.insert(list(root).index(wings)+1,grain)
 for dial in ("speed","amount","sustain"):
     g=find(root,dial+"-dial")
     cap=[c for c in g if c.tag==tag("circle")][:4]
