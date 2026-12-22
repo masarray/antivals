@@ -78,6 +78,11 @@ public:
         const bool stabilizedHard=lead>0&&cfg.get(ParameterId::Stabilizer)>0;
         auto target=chooseTarget(cfg,mode==ExpressionMode::Hard&&!stabilizedHard?m+prediction:center_,midi,guide,epoch,endSample,ttl);
         bool protectTransition=false,identityChanged=false;
+        double periodicCenter=0;
+        // Two coherent opposing half cycles are measured evidence for a
+        // new sung center, not merely the previous gesture label.
+        const bool measuredCenter=persistent&&gesture==PitchGesture::Vibrato&&
+            gesture_.periodicCenter(periodicCenter)&&std::abs(periodicCenter-center_)<=.65;
         if(persistent&&target.target.valid){
             const auto raw=chooseTarget(cfg,m,midi,guide,epoch,endSample,ttl);
             const bool exact=target.source==EffectiveSource::Midi&&cfg.get(ParameterId::ExactMidi)!=0;
@@ -137,6 +142,17 @@ public:
                     vibratoCandidate_=-1;vibratoAge_=0;
                 }
             }else {vibratoCandidate_=-1;vibratoAge_=0;}
+            if(!exact&&!identityChanged&&measuredCenter&&std::abs(periodicCenter-heldNote_)>.75){
+                const auto centered=chooseTarget(cfg,periodicCenter,midi,guide,epoch,endSample,ttl);
+                if(centered.target.valid&&centered.target.note!=heldNote_&&
+                    std::abs(periodicCenter-centered.target.note)<.45&&
+                    std::abs(periodicCenter-heldNote_)-std::abs(periodicCenter-centered.target.note)>.30){
+                    // Once the actual new midpoint is coherent, waiting on
+                    // another 120ms smoothed-center candidate is redundant.
+                    heldNote_=centered.target.note;identityChanged=true;age_=0;center_=periodicCenter;
+                    challenger_=vibratoCandidate_=-1;challengeAge_=vibratoAge_=0;
+                }
+            }
             if(!exact){
                 heldMask_=mask;
                 target={{heldNote_,true},heldSource_};
@@ -163,15 +179,29 @@ public:
         // vibrato. Preserve all the singer's oscillation in Natural mode.
         // Leave note selection, landing, explicit target authority and Hard
         // unchanged; the existing retune envelope bridges entry/exit.
-        double correctionCenter=center_,periodicCenter=0;
-        if(persistent&&gesture==PitchGesture::Vibrato&&gesture_.periodicCenter(periodicCenter)&&
-           std::abs(periodicCenter-target.target.note)<=.75&&std::abs(periodicCenter-center_)<=.45)
+        double correctionCenter=center_;
+        if(measuredCenter&&std::abs(periodicCenter-target.target.note)<=.75&&
+           std::abs(periodicCenter-center_)<=.45)
             correctionCenter=periodicCenter;
         const double referencePitch=(m+prediction)+(correctionCenter-m-prediction)*preservation;
         double desired=std::clamp(100*(target.target.note-referencePitch)*
               cfg.get(ParameterId::Amount)/100,-400.0,400.0);
-        if(protectTransition)desired=gestureAge_<=.120?command_:0;
-        const double speed=protectTransition?std::max(.060,effective/1000):effective/1000;
+        // Held note identity and correction authority are distinct. A
+        // stale vibrato label can hold an old note during a legato phrase.
+        // Do not pull the singer several semitones toward that old note:
+        // release only the correction while a closer admissible center is
+        // being confirmed. A restrictive scale or exact MIDI remains
+        // authoritative when the selected note is genuinely nearest.
+        bool staleCenter=false;
+        if(persistent&&!(target.source==EffectiveSource::Midi&&cfg.get(ParameterId::ExactMidi)!=0)&&
+           std::abs(correctionCenter-target.target.note)>.75){
+            const auto nearest=chooseTarget(cfg,correctionCenter,midi,guide,epoch,endSample,ttl);
+            staleCenter=nearest.target.valid&&nearest.target.note!=target.target.note&&
+                std::abs(correctionCenter-target.target.note)-std::abs(correctionCenter-nearest.target.note)>.30;
+        }
+        if(staleCenter)desired=0;
+        else if(protectTransition)desired=gestureAge_<=.120?command_:0;
+        const double speed=protectTransition||staleCenter?std::max(.060,effective/1000):effective/1000;
         command_+=(desired-command_)*(speed==0?1:-std::expm1(-dt/speed));
         return {m,center_,100*(m-center_),command_,std::exp2(command_/1200),target,true,speed*1000,gesture};
     }

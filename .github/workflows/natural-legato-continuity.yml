@@ -1,0 +1,64 @@
+name: Natural legato continuity (scoped DSP qualification)
+on:
+  push:
+    branches: [qualification/arsonmix-natural-legato-continuity]
+permissions:
+  contents: read
+jobs:
+  core:
+    name: Exact source core regressions
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build --parallel 2
+      - run: ctest --test-dir build --timeout 60 --output-on-failure -V
+  real-vocal:
+    name: Paired Vocadito Live8 signal integrity (not listening)
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Compile candidate and exact previously integrated DSP
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --target render_pcm --parallel 2
+          git worktree add --detach "$RUNNER_TEMP/baseline" 2b40b1b94d6c47065a8d1c66e4bc3ddd16898910
+          cmake -S "$RUNNER_TEMP/baseline" -B "$RUNNER_TEMP/baseline/build" -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/baseline/build" --target render_pcm --parallel 2
+      - name: Render fixed public corpus through both exact DSPs in 8ms live mode
+        run: |
+          curl --fail --location --retry 2 --max-time 120 'https://zenodo.org/record/5578807/files/vocadito.zip?download=1' -o "$RUNNER_TEMP/vocadito.zip"
+          python3 tools/render_corpus.py "$RUNNER_TEMP/vocadito.zip" "$RUNNER_TEMP/baseline/build/render_pcm" baseline-live8.json 8
+          python3 tools/render_corpus.py "$RUNNER_TEMP/vocadito.zip" ./build/render_pcm candidate-live8.json 8
+      - name: Report exact scope and prevent new severe PCM faults
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          a=json.loads(Path('baseline-live8.json').read_text())['summary']
+          b=json.loads(Path('candidate-live8.json').read_text())['summary']
+          for key in ('tracks','samples','local_windows','delay_ms'):
+              assert a[key]==b[key],key
+          assert a['tracks']==40 and a['samples']==36035368 and a['delay_ms']==8
+          print(json.dumps({'baseline':a,'candidate':b},indent=2))
+          assert b['renderer_faults']==0
+          assert b['local_dips_below_minus_6db']<=a['local_dips_below_minus_6db'], 'new severe local level dip'
+          assert b['bridged_seams']<=a['bridged_seams'], 'new emergency grain seam'
+          assert b['max_peak']<=max(1.000001,a['max_peak']+1e-6), 'new peak excursion'
+          PY
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: Paired-Live8-legato-signal-integrity
+          path: |
+            baseline-live8.json
+            candidate-live8.json
+          if-no-files-found: warn
+          retention-days: 14

@@ -171,6 +171,45 @@ int main(){
         std::cout<<"pcm_rate="<<rate<<" first_correct="<<first<<" second_correct="<<second<<" quiet_voiced="<<quiet<<" faults="<<fault<<'\n';
         check(first>rate*.33&&second>rate*.38&&quiet==0&&fault==0,"streaming tracker/intent/PCM integration");
     }
+    // Expressive connected phrases can continue their vibrato cadence across
+    // several new note centers. A short cengkok must not be bent back toward
+    // an obsolete held identity, even if the periodic gesture flag persists.
+    // Exercise the real detector -> intent -> renderer, with the default
+    // Natural Vocal 45ms/85%, Chromatic and Short stabilizer.
+    constexpr std::array<double,21> phraseTimes{0,.25,.65,.8,1.5,1.65,1.95,2.1,2.5,2.62,2.95,3.05,3.7,3.85,4,4.2,4.7,4.85,5.3,5.45,6};
+    constexpr std::array<int,21> phraseNotes{53,53,53,57,57,55,55,53,53,55,55,57,57,65,65,60,60,58,58,53,53};
+    for(int rate:{44100,48000,96000}){
+        EngineCore phrase;check(phrase.prepare(rate),"connected vocal prepare");
+        check(phrase.latency()==static_cast<unsigned>(std::ceil(rate*.008)),"unchanged Live8 PDC");
+        double phase=0,maxCommand=0;
+        unsigned segment=0,settled=0,corrected=0,voiced=0;
+        for(int i=0;i<6*rate;++i){
+            const double t=double(i)/rate;
+            while(segment+1<phraseTimes.size()-1&&t>=phraseTimes[segment+1])++segment;
+            const double u=(t-phraseTimes[segment])/(phraseTimes[segment+1]-phraseTimes[segment]);
+            const double sung=std::lerp(double(phraseNotes[segment]),double(phraseNotes[segment+1]),u)+.22+
+                (t<.4?0.:.6*std::sin(2*std::numbers::pi*5*t));
+            phase+=2*std::numbers::pi*midiToHz(sung)/rate;
+            double signal=0;
+            for(int k=1;k<=11;++k)signal+=(.42/k)*std::sin(k*phase+std::fmod(k*.49,2*std::numbers::pi));
+            signal*=std::clamp(std::min(t/.07,(6-t)/.06),0.,1.);
+            const auto y=phrase.push(static_cast<float>(signal)); const auto& o=phrase.latest();
+            check(std::isfinite(y),"connected vocal finite PCM");
+            if(o.voiced){++voiced;maxCommand=std::max(maxCommand,std::abs(o.commandCents));}
+            const bool sustained57=(t>1.28&&t<1.45)||(t>3.48&&t<3.65);
+            const bool sustained60=t>4.57&&t<4.68;
+            if(sustained57||sustained60){
+                ++settled;
+                if(o.voiced&&o.targetNote==(sustained57?57:60)&&
+                   std::abs(o.commandCents+18.7)<20&&o.wetMix>.9)++corrected;
+            }
+        }
+        std::cout<<"connected_phrase_rate="<<rate<<" max_correction_cents="<<maxCommand
+                 <<" sustained_corrected_samples="<<corrected<<"/"<<settled
+                 <<" voiced_samples="<<voiced<<" faults="<<phrase.latest().rendererFaults<<'\n';
+        check(voiced>static_cast<unsigned>(5.6*rate)&&maxCommand<100&&corrected>.90*settled&&
+              phrase.latest().rendererFaults==0,"legato changes never drag back a stale note; held tuning remains active");
+    }
     StreamingPitch detector;check(detector.prepare(48000),"candidate detector");
     for(int i=0;i<24000;++i)detector.push(float(.5*std::sin(2*std::numbers::pi*220*i/48000)));
     const auto& obs=detector.latest();
