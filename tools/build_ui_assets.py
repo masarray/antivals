@@ -157,8 +157,13 @@ for dial in ("speed","amount","sustain"):
 mode=find(root,"mode-and-heatmap")
 remove(mode,lambda c:(c.tag==tag("rect") and (c.get("y")=="506" or (float(c.get("x","0"))>=365 and 497<=float(c.get("y","0"))<=532))) or (c.tag==tag("text") and c.text in ("Off","Short","Mid","Long")))
 scale=find(root,"scale-editor")
-remove(scale,lambda c:c.get("id","").startswith(("white-","black-")) or (c.tag==tag("text") and c.text in ("E","ROOT NOTE","Audition")) or (c.tag==tag("rect") and c.get("x")=="923") or (c.tag==tag("path") and c.get("d","").startswith("M943 649")))
-text(scale,982,586,"SCALE MASK",10,"#b0a5bc","middle");text(scale,982,658,"Manual notes",12,"#aaa3b7","middle")
+remove(scale,lambda c:c.get("id","").startswith(("white-","black-")) or (c.tag==tag("text") and c.text in ("E","ROOT NOTE","Audition","Scale")) or (c.tag==tag("rect") and c.get("x")=="923") or (c.tag==tag("path") and c.get("d","").startswith("M943 649")))
+# Same glossy LCD material as the main display. Dynamic key/scale labels are
+# drawn from accepted presentation state (not baked note counts).
+summary=next(c for c in scale if c.tag==tag("rect") and c.get("x")=="906" and c.get("y")=="570")
+summary.set("fill","url(#lcd-glass)")
+summary.attrib.pop("stroke",None)
+summary.attrib.pop("stroke-width",None)
 for ident,x,y,oldx in [("white-C",0,720,23),("white-F",124,720,395),("white-E",248,720,271),("black-1",372,720,111),("black-4",444,720,483)]:
     part=copy.deepcopy(find(source,ident));remove(part,lambda c:c.tag==tag("text"));part.attrib.pop("id",None);part.set("transform",f"translate({x-oldx} {y-570})");root.append(part)
 glyphs=["abcdef","bc","abdeg","abcdg","bcfg","acdfg","acdefg","abc","abcdefg","abcdfg","g"]

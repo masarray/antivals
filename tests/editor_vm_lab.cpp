@@ -54,6 +54,24 @@ int main(){
     check(history.at(1,EnergyHistory::columns-1)==unsigned(std::lround(bOrb[11]*15)));
     check(history.smoothAt(0,EnergyHistory::columns-1)>0&&history.smoothAt(0,0)==0);
     check(majorRootForMask(scaleMask(4,true))==7&&majorRootForMask(4095)==-1);
+    { EditorState e;KeyPanelTracker tracker;check(tracker.observe(e)==KeyPanel{4095,KeyPanelMode::Manual});
+      e.config.set(ParameterId::ManualMask,scaleMask(0,false));
+      check(tracker.observe(e)==KeyPanel{scaleMask(0,false),KeyPanelMode::Manual});
+      e.config.set(ParameterId::Source,2);
+      check(tracker.observe(e).mode==KeyPanelMode::Unavailable);
+      e.music={0,1,false,false,true};check(tracker.observe(e).mode==KeyPanelMode::ChooseMusic);
+      e.music.routed=true;check(tracker.observe(e).mode==KeyPanelMode::Listening);
+      e.music.mask=scaleMask(7,false);check(tracker.observe(e).mode==KeyPanelMode::Listening);
+      e.fresh=true;check(tracker.observe(e).mode==KeyPanelMode::Listening);
+      e.music.following=true;const auto detectedKey=tracker.observe(e);
+      check(detectedKey==KeyPanel{scaleMask(7,false),KeyPanelMode::Music});
+      e.music.following=false;check(tracker.observe(e)==detectedKey); // no vocal-breath flicker
+      e.music.mask=scaleMask(2,false);check(tracker.observe(e).mode==KeyPanelMode::Listening);
+      e.music.following=true;check(tracker.observe(e)==KeyPanel{scaleMask(2,false),KeyPanelMode::Music});
+      e.music.mask=0;check(tracker.observe(e).mode==KeyPanelMode::Listening);
+      e.config.set(ParameterId::Source,3);check(tracker.observe(e).mode==KeyPanelMode::Midi);
+      e.config.set(ParameterId::Source,0);check(tracker.observe(e).mask==scaleMask(0,false));
+    }
     history.gap(1);check(history.at(0,EnergyHistory::columns-1)==0&&history.nonzero>0);
     for(unsigned i=0;i<EnergyHistory::columns;++i)history.push(0,0);
     check(history.nonzero==0&&history.head==0);

@@ -75,6 +75,35 @@ constexpr int scaleMask(int root,bool naturalMinor)noexcept{
 }
 // A note mask cannot distinguish relative major/minor. Display both rather than inventing a key.
 inline int majorRootForMask(int mask)noexcept{for(int root=0;root<12;++root)if(scaleMask(root,false)==mask)return root;return -1;}
+// Display only accepted guide evidence; never infer one relative key from a
+// pitch-class mask. Manual keyboard configuration remains separately editable.
+enum class KeyPanelMode {Manual,Listen,Music,Listening,ChooseMusic,Unavailable,Midi};
+struct KeyPanel {
+    int mask{};KeyPanelMode mode{KeyPanelMode::Manual};
+    bool operator==(const KeyPanel&)const noexcept=default;
+};
+struct KeyPanelTracker {
+    int acceptedMusicMask{};
+    KeyPanel observe(const EditorState& s)noexcept{
+    const auto src=static_cast<SourceMode>(int(s.config.get(ParameterId::Source)));
+    const int manual=int(s.config.get(ParameterId::ManualMask));
+    if(src==SourceMode::FollowMusic){
+        if(!s.music.supported){acceptedMusicMask=0;return {0,KeyPanelMode::Unavailable};}
+        if(!s.music.routed){acceptedMusicMask=0;return {0,KeyPanelMode::ChooseMusic};}
+        const int observed=int(s.music.mask&4095u);
+        if(!s.fresh||!observed){acceptedMusicMask=0;return {0,KeyPanelMode::Listening};}
+        if(s.music.following)acceptedMusicMask=observed;
+        else if(acceptedMusicMask!=observed)acceptedMusicMask=0;
+        // Keep the last verified key through a breath, but never promote a
+        // merely retained unqualified mask after startup/change/loss.
+        if(!acceptedMusicMask)return {0,KeyPanelMode::Listening};
+        return {acceptedMusicMask,KeyPanelMode::Music};
+    }
+    acceptedMusicMask=0;
+    if(src==SourceMode::MidiTargets)return {0,KeyPanelMode::Midi};
+    return {manual,src==SourceMode::Listen?KeyPanelMode::Listen:KeyPanelMode::Manual};
+    }
+};
 inline double normalize(ParameterId id,double value)noexcept{
     const auto& p=parameterSchema[static_cast<unsigned>(id)-1];return std::clamp((value-p.min)/(p.max-p.min),0.,1.);
 }

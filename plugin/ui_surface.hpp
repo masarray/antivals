@@ -21,8 +21,8 @@ private:
     ULONG_PTR token_{};IStream* stream_{};
     std::unique_ptr<Gdiplus::Bitmap> atlas_;
     mutable std::unique_ptr<Gdiplus::Bitmap> staticLayer_;
-    mutable Config cachedConfig_{};mutable int cachedDetected_{-1};mutable bool staticValid_{},cachedHostCaption_{};mutable int cachedCaptionPower_{-1};
-    void paintStatic(Gdiplus::Graphics&,const EditorState&)const;
+    mutable KeyPanelTracker keyPanelTracker_{};mutable KeyPanel cachedKeyPanel_{};mutable Config cachedConfig_{};mutable int cachedDetected_{-1};mutable bool staticValid_{},cachedHostCaption_{};mutable int cachedCaptionPower_{-1};
+    void paintStatic(Gdiplus::Graphics&,const EditorState&,KeyPanel)const;
     mutable RibbonPointCache<Gdiplus::PointF> ribbonPoints_;
     mutable std::array<std::unique_ptr<Gdiplus::Bitmap>,2> historyStrips_{};
     mutable EnergyHistory cachedHistory_{};

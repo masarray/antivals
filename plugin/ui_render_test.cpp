@@ -34,10 +34,14 @@ int main(){
     // FollowMusic must visibly distinguish a weak/unqualified reference
     // from an accepted guide, even if the last detector mask is retained.
     state.config.set(antivals::ParameterId::Source,2);
-    state.music={scaleMask(4,true),42,true,false,true};state.wet=0;
+    state.music={scaleMask(2,false),42,true,false,true};state.wet=0;
     if(!render(L"ui-follow-waiting-compact.png",.8f))return 1;
     state.music.following=true;state.wet=96;
     if(!render(L"ui-follow-active-compact.png",.8f))return 1;
+    state.music.following=false; // same accepted key remains readable during a breath
+    if(!render(L"ui-follow-breath-compact.png",.8f))return 1;
+    state.music.mask=0; // real loss clears the displayed music key
+    if(!render(L"ui-follow-lost-compact.png",.8f))return 1;
     state.config.set(antivals::ParameterId::Source,0);state.music={};
     // Cache-warm active animation measurement, not PNG compression time.
     Gdiplus::Bitmap bench(width,height,PixelFormat32bppPARGB);

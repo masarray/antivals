@@ -100,7 +100,7 @@ void Surface::paintHistory(Graphics& g,const EnergyHistory& history)const{
             0.f,0.f,float(EnergyHistory::columns),1.f,UnitPixel,&attributes);
     g.SetInterpolationMode(previous);
 }
-void Surface::paintStatic(Graphics& g,const EditorState& s)const{
+void Surface::paintStatic(Graphics& g,const EditorState& s,KeyPanel kp)const{
     if(!atlas_)return;
     g.Clear(Color(255,25,23,31));g.SetSmoothingMode(SmoothingModeAntiAlias);
     g.SetInterpolationMode(InterpolationModeHighQualityBilinear);g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
@@ -155,8 +155,31 @@ void Surface::paintStatic(Graphics& g,const EditorState& s)const{
         label(g,notes[n],float(r.x),585,float(r.w),36,12,whiteInk);
         if(detected>=0&&detected%12==n){Pen outline(accent,2.f);g.DrawRectangle(&outline,r.x+5,r.y+2,r.w-10,r.h-9);SolidBrush b(accent);g.FillRectangle(&b,r.x+9,r.y+r.h-13,r.w-18,3);}
     }
-    int count=0;for(int i=0;i<12;++i)count+=(mask>>i)&1;
-    auto n=std::to_wstring(count)+L"/12";label(g,n.c_str(),906,591,152,49,31,Color(255,210,184,255));
+    // The keyboard is the manual note editor, not the live guide readout.
+    label(g,src>=2?L"Manual scale":L"Scale",22,539,190,24,12,muted,false);
+    std::wstring value;
+    const wchar_t* detail=L"";
+    bool ready=true;
+    switch(kp.mode){
+        case KeyPanelMode::ChooseMusic:value=L"No source";detail=L"Choose music";ready=false;break;
+        case KeyPanelMode::Listening:value=L"Listening";detail=L"Play music";ready=false;break;
+        case KeyPanelMode::Unavailable:value=L"No guide";detail=L"Music unavailable";ready=false;break;
+        case KeyPanelMode::Midi:value=L"MIDI";detail=L"Note control";break;
+        default:{
+            const int keyRoot=majorRootForMask(kp.mask);
+            if(kp.mask==4095){value=L"Chromatic";detail=kp.mode==KeyPanelMode::Music?L"From music":L"All notes";}
+            else if(kp.mask==0){value=L"Off";detail=L"No notes selected";ready=false;}
+            else if(keyRoot>=0){value=std::wstring(notes[keyRoot])+L" / "+notes[(keyRoot+9)%12]+L"m";
+                detail=kp.mode==KeyPanelMode::Music?L"From music":L"Major / minor";}
+            else{value=kp.mode==KeyPanelMode::Music?L"Music notes":L"Custom";detail=kp.mode==KeyPanelMode::Music?L"From music":L"Selected notes";}
+        }break;
+    }
+    label(g,L"KEY / SCALE",906,574,152,24,10,muted);
+    const float size=value.size()>8?22.f:28.f;
+    const Color keyInk=ready?Color(255,193,250,255):whiteInk;
+    if(ready){label(g,value.c_str(),908,600,148,45,size+1,Color(45,56,217,255),true,true);}
+    label(g,value.c_str(),908,600,148,45,size,keyInk,true,true);
+    label(g,detail,908,644,148,24,12,muted);
 }
 void Surface::paint(Graphics& g,const EditorState& s)const{
     if(!atlas_)return;
@@ -165,7 +188,8 @@ void Surface::paint(Graphics& g,const EditorState& s)const{
     // Cache at actual device resolution, not a resampled 1x screenshot.
     const auto w=std::lround(width*m[0]),h=std::lround(height*m[3]);
     const int detected=shownNote(s)>=0?shownNote(s)%12:-1;
-    bool changed=!staticValid_||cachedDetected_!=detected||cachedHostCaption_!=s.hostCaption||cachedCaptionPower_!=s.captionPower;
+    const auto panel=keyPanelTracker_.observe(s);
+    bool changed=!staticValid_||cachedDetected_!=detected||cachedHostCaption_!=s.hostCaption||cachedCaptionPower_!=s.captionPower||cachedKeyPanel_!=panel;
     for(const auto& p:parameterSchema)changed|=cachedConfig_.get(p.id)!=s.config.get(p.id);
     const bool cacheable=m[1]==0&&m[2]==0&&m[0]>0&&m[3]>0&&w>0&&h>0&&w<=4320&&h<=2840;
     if(cacheable){
@@ -173,15 +197,15 @@ void Surface::paint(Graphics& g,const EditorState& s)const{
             staticLayer_=std::make_unique<Bitmap>(int(w),int(h),PixelFormat32bppPARGB);changed=true;staticValid_=false;
         }
         if(staticLayer_->GetLastStatus()==Ok){
-            if(changed){Graphics cached(staticLayer_.get());cached.ScaleTransform(m[0],m[3]);paintStatic(cached,s);
-                cachedConfig_=s.config;cachedDetected_=detected;cachedHostCaption_=s.hostCaption;cachedCaptionPower_=s.captionPower;staticValid_=true;}
+            if(changed){Graphics cached(staticLayer_.get());cached.ScaleTransform(m[0],m[3]);paintStatic(cached,s,panel);
+                cachedConfig_=s.config;cachedKeyPanel_=panel;cachedDetected_=detected;cachedHostCaption_=s.hostCaption;cachedCaptionPower_=s.captionPower;staticValid_=true;}
             // Exactly one pixel-aligned copy of the complete opaque background.
             const auto mode=g.GetCompositingMode();const auto interpolation=g.GetInterpolationMode();
             g.SetCompositingMode(CompositingModeSourceCopy);g.SetInterpolationMode(InterpolationModeNearestNeighbor);
             g.DrawImage(staticLayer_.get(),RectF(0,0,float(width),float(height)),0.f,0.f,float(w),float(h),UnitPixel);
             g.SetCompositingMode(mode);g.SetInterpolationMode(interpolation);
-        }else {staticLayer_.reset();staticValid_=false;paintStatic(g,s);}
-    }else paintStatic(g,s);
+        }else {staticLayer_.reset();staticValid_=false;paintStatic(g,s,panel);}
+    }else paintStatic(g,s,panel);
     g.SetSmoothingMode(SmoothingModeAntiAlias);g.SetInterpolationMode(InterpolationModeHighQualityBilinear);g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
     const auto& c=s.config;const auto src=std::clamp(int(c.get(ParameterId::Source)),0,3);
     const bool isBypassed=c.get(ParameterId::Bypass)!=0||(s.hostCaption&&s.captionPower>0);
@@ -216,7 +240,7 @@ void Surface::paint(Graphics& g,const EditorState& s)const{
     }
     // One concise status only when its information matters.
     if(isBypassed)label(g,L"Bypassed",ringX-200,410,400,21,12,muted);
-    else if(src==2&&!(s.fresh&&s.music.routed&&s.music.supported&&s.music.mask&&s.music.following))
+    else if(src==2&&panel.mode!=KeyPanelMode::Music)
         label(g,s.music.routed?L"Listening for music":L"Choose music source",ringX-200,410,400,21,12,muted);
     paintHistory(g,s.energyHistory);
 
