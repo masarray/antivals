@@ -58,9 +58,24 @@ def glass_gradient(ident, stops, radial=False):
 glass_gradient("glass-specular",[(0,"#a9bdd0",".25"),(.24,"#737e8a",".08"),(.55,"#29333e",".015"),(1,"#0a0b0d","0")])
 glass_gradient("lcd-glass",[(0,"#20262d","1"),(.10,"#0b0d11","1"),(.55,"#030406","1"),(1,"#090b0e","1")])
 glass_gradient("lcd-rim",[(0,"#06070a","1"),(.62,"#14171a","1"),(1,"#30363d","1")])
-# Center panel is an inset glossy black LCD, not a purple wash.
-for x,y,w,h,r,fill in reversed([(304,137,472,318,23,"url(#lcd-rim)"),(309,142,462,308,19,"url(#lcd-glass)")]):
+# Full-width black optical glass behind both raised X-shaped modules.
+# Preserve waveform/knob geometry and cache all material relief in the atlas.
+for x,y,w,h,r,fill in reversed([(12,127,1056,342,23,"url(#lcd-rim)"),(17,132,1046,332,19,"url(#lcd-glass)")]):
     pitchLayer.insert(0,E.Element(tag("rect"),{"x":str(x),"y":str(y),"width":str(w),"height":str(h),"rx":str(r),"fill":fill}))
+wings=find(root,"x-panels")
+root.remove(pitchLayer)
+root.insert(list(root).index(wings),pitchLayer)
+# Reuse actual authored panel paths for static diffuse/contact shadow; no
+# live filter or additional render passes. Paint behind both original faces.
+wing_group=next(c for c in wings if c.tag==tag("g"))
+faces=[c for c in wing_group if c.tag==tag("path")]
+if len(faces)!=2:raise ValueError("Unexpected X-panel geometry")
+for offset,width,opacity in ((4,12,.17),(3,7,.25),(2,3,.48)):
+    for face in faces:
+        shadow=E.Element(tag("path"),{"d":face.get("d"),"transform":f"translate(0 {offset})",
+            "fill":"#000000","stroke":"#000000","stroke-linejoin":"round",
+            "stroke-width":str(width),"opacity":str(opacity)})
+        wing_group.insert(list(wing_group).index(faces[0]),shadow)
 # Retain the luminous wave; dial down broad atmosphere on black glass.
 for c in list(pitchLayer):
     if c.tag==tag("ellipse"):c.set("opacity",".30")
