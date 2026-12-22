@@ -83,7 +83,7 @@ struct RibbonMotion {
         while(remainder>=trailStep){
             remainder-=trailStep;
             const float level=std::clamp(std::max(orbMean(levels,false),orbMean(levels,true)),0.f,1.f);
-            phase=std::fmod(phase+trailStep*(1.1f+1.5f*level),2.f*std::numbers::pi_v<float>);
+            phase=std::fmod(phase+trailStep*(.48f+2.12f*level),2.f*std::numbers::pi_v<float>);
             RibbonPose p{levels,phase,level,std::clamp(cents,-100.f,100.f),std::clamp(wet,0.f,1.f)};
             head=(head+1)%trailCount;poses[head]=p;
         }
@@ -103,11 +103,11 @@ struct RingGeometry {
         const float detail=.6f*(orbEnvelope(levels,false,t)-meanIn)+.4f*(orbEnvelope(levels,true,t)-meanOut);
         // Integer angular modes guarantee periodic closure. A restrained
         // idle wobble becomes broad, fluid lobes with measured energy.
-        const float delta=(1.7f+12.f*l)*std::sin(2.f*theta-p)
-            +(.9f+11.f*l)*std::sin(3.f*theta+2.f*p+.8f)
-            +(.35f+6.f*l)*std::sin(5.f*theta-2.f*p+1.1f)
+        const float delta=(3.8f+10.f*l)*std::sin(2.f*theta-p)
+            +(1.8f+10.1f*l)*std::sin(3.f*theta+2.f*p+.8f)
+            +(.6f+5.75f*l)*std::sin(5.f*theta-2.f*p+1.1f)
             +6.f*l*detail+5.f*bend*std::sin(2.f*theta+p);
-        const float r=ringRadius+4.f*l+34.f*std::tanh(delta/34.f);
+        const float r=ringRadius+4.f*l+2.2f*(1.f-l)*std::sin(p)+34.f*std::tanh(delta/34.f);
         return {ringX+ringAspect*r*std::cos(theta),ringY+r*std::sin(theta)};
     }
 };
@@ -115,12 +115,20 @@ struct RingGeometry {
 // history poses become visible. Continuous weights avoid popping.
 inline float ringOpacity(const RibbonPose& pose,unsigned age)noexcept{
     const float l=std::clamp(pose.activity,0.f,1.f);
-    if(!age)return .72f+.24f*l;
+    if(!age)return .80f+.16f*l;
     const float fade=1.f-float(age)/float(trailCount);
     const float idle=age%6==0?.28f*fade:.012f*fade;
     return idle*(1.f-l)+(.12f+.46f*fade)*l;
 }
-inline float ringStroke(unsigned age)noexcept{return age? .58f+.23f*(1.f-float(age)/trailCount):1.45f;}
+inline float ringStroke(unsigned age)noexcept{return age? .72f+.28f*(1.f-float(age)/trailCount):3.0f;}
+// Visual timer policy only; idle 30 Hz, audio-reactive 60 Hz, hidden 10 Hz.
+// A little hysteresis prevents toggling if the RMS envelope is near zero.
+inline constexpr unsigned idlePaintMs=33,activePaintMs=16,hiddenPaintMs=100;
+inline unsigned ribbonPaintInterval(unsigned previous,const OrbLevels& level,const OrbLevels& target,bool voiced,bool visible)noexcept{
+    if(!visible)return hiddenPaintMs;
+    const float signal=std::max({orbMean(level,false),orbMean(level,true),orbMean(target,false),orbMean(target,true)});
+    return voiced||signal>=(previous==activePaintMs?.012f:.025f)?activePaintMs:idlePaintMs;
+}
 struct EnergyHistory {
     static constexpr unsigned columns=202;
     std::array<std::array<std::uint8_t,columns>,2> rows{};

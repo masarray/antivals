@@ -43,12 +43,31 @@ int main(){
             check(std::isfinite(r)&&r>=75&&r<=149);lo=std::min(lo,r);hi=std::max(hi,r);}
         return hi-lo;
     };
-    idleRange=range(motion.at(0));check(idleRange<7);
-    { const RingGeometry g(motion.at(0));const auto x=g.point(0),y=g.point(ribbonSegments/4);check(std::abs(x.x-ringX)>1.45f*std::abs(y.y-ringY)); }
+    idleRange=range(motion.at(0));check(idleRange>6&&idleRange<15);
+    const auto initialIdle=RingGeometry(motion.at(0)).point(0);
+    for(int i=0;i<120;++i)motion.advance(idle,0,0,trailStep);
+    const auto laterIdle=RingGeometry(motion.at(0)).point(0);
+    check(std::hypot(laterIdle.x-initialIdle.x,laterIdle.y-initialIdle.y)>1.f);
+    check(motion.at(0).activity==0);
+    check(ribbonPaintInterval(idlePaintMs,idle,idle,false,true)==idlePaintMs);
+    check(ribbonPaintInterval(idlePaintMs,idle,bOrb,false,true)==activePaintMs);
+    check(ribbonPaintInterval(activePaintMs,idle,idle,false,true)==idlePaintMs);
+    check(ribbonPaintInterval(activePaintMs,bOrb,bOrb,true,false)==hiddenPaintMs);
+    check(ribbonPaintInterval(hiddenPaintMs,idle,idle,true,true)==activePaintMs);
+    // Measure full oval bounds, rather than one cardinal ray that moves
+    // inside the fluid contour. Maintain the approved landscape silhouette.
+    { RibbonMotion breathing=motion;
+      for(int step=0;step<800;++step){
+          breathing.advance(idle,0,0,trailStep);if(step%60)continue;
+          const RingGeometry g(breathing.at(0));float x0=1e4f,x1=-1e4f,y0=1e4f,y1=-1e4f;
+          for(int i=0;i<ribbonSegments;++i){const auto p=g.point(i);x0=std::min(x0,p.x);x1=std::max(x1,p.x);y0=std::min(y0,p.y);y1=std::max(y1,p.y);}
+          const float aspect=(x1-x0)/(y1-y0);check(aspect>1.44f&&aspect<1.68f);
+      }
+    }
     motion.advance(bOrb,-80,.9f,trailStep);const auto first=motion.at(0);
     motion.advance(bOrb,-80,.9f,trailStep);check(motion.at(1)==first&&motion.at(0)!=first);
     for(int i=0;i<120;++i){motion.advance(bOrb,-80,.9f,trailStep);activeRange=std::max(activeRange,range(motion.at(0)));}
-    check(activeRange>idleRange*4);
+    check(activeRange>idleRange*2.5);
     for(unsigned age=0;age<trailCount;++age)check(motion.at(age).activity>0);
     for(unsigned i=0;i<trailCount+2;++i)motion.advance(idle,0,0,trailStep);
     for(unsigned i=0;i<trailCount;++i)check(motion.at(i).activity==0);

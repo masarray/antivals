@@ -247,11 +247,11 @@ void Surface::paint(Graphics& g,const EditorState& s)const{
         Matrix transform(288.f*ringAspect,0.f,0.f,288.f,ringX-144.f*ringAspect,ringY-144.f);
         gradient.SetTransform(&transform);
         if(age==0){
-            Pen halo(Color(BYTE(22+46*pose.activity),94,123,255),13.f);g.DrawLines(&halo,points.data(),int(points.size()));
-            Pen glow(Color(BYTE(52+78*pose.activity),142,168,255),6.f);g.DrawLines(&glow,points.data(),int(points.size()));
-            Pen inner(Color(BYTE(80+75*pose.activity),207,222,255),3.3f);g.DrawLines(&inner,points.data(),int(points.size()));
+            Pen halo(Color(BYTE(29+46*pose.activity),94,123,255),15.f);g.DrawLines(&halo,points.data(),int(points.size()));
+            Pen glow(Color(BYTE(62+78*pose.activity),142,168,255),7.5f);g.DrawLines(&glow,points.data(),int(points.size()));
+            Pen inner(Color(BYTE(90+75*pose.activity),207,222,255),4.5f);g.DrawLines(&inner,points.data(),int(points.size()));
         }
-        Pen line(&gradient,age?ringStroke(unsigned(age))+.14f:2.15f);g.DrawLines(&line,points.data(),int(points.size()));
+        Pen line(&gradient,ringStroke(unsigned(age)));g.DrawLines(&line,points.data(),int(points.size()));
     }
     if(noteDetected>=0){
         const auto note=std::wstring(notes[noteDetected%12])+std::to_wstring(noteDetected/12-1);

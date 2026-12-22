@@ -27,7 +27,7 @@ public:
         hwnd_=CreateWindowExW(0,className_,L"AntiVals",WS_CHILD|WS_VISIBLE|WS_CLIPSIBLINGS,0,0,width,height,parent,nullptr,module_,this);
         if(!hwnd_){close();return false;}
         lastTelemetry_=controller->getParamNormalized(telemetryId);lastPacket_=0;lastLive_=0;haveOrbSerial_=false;lastPoll_=lastTick_=0;orbTarget_={};state_=EditorState{};noteLatch_.reset();
-        refresh(true);SetTimer(hwnd_,1,16,nullptr);
+        refresh(true);framePeriod_=idlePaintMs;SetTimer(hwnd_,1,framePeriod_,nullptr);
         return true;
     }
     void detach()override{close();}
@@ -42,7 +42,7 @@ private:
     std::vector<std::filesystem::path> userPresets_;
     std::vector<PopupItem> popup_;Rect popupRect_{};int popupKind_{-1},popupHover_{-1},popupRows_{};
     const wchar_t* groupNotice_{};ULONGLONG groupNoticeUntil_{};
-    int hoverControl_{-1},captionPressed_{-1};FeedbackTarget feedback_{};
+    int hoverControl_{-1},captionPressed_{-1};FeedbackTarget feedback_{};unsigned framePeriod_{idlePaintMs};
     Config dragBefore_{};ParameterId numericId_{};std::string numeric_;bool numericReplace_{},numericError_{};
     const wchar_t* tip_{};ULONGLONG tipSince_{};double tipX_{},tipY_{};
     std::uint64_t lastLive_{};unsigned lastOrbSerial_{};bool haveOrbSerial_{};ULONGLONG lastPoll_{},lastTick_{};OrbLevels orbTarget_{};
@@ -56,6 +56,16 @@ private:
         if(hwnd_){finishDrag();KillTimer(hwnd_,1);DestroyWindow(hwnd_);hwnd_=nullptr;}
         if(registered_){UnregisterClassW(className_,module_);registered_=false;}
         buffer_.reset();popup_.clear();popupKind_=-1;popupHover_=-1;numericId_={};numeric_.clear();tip_=nullptr;
+    }
+    void setFramePeriod(unsigned period){
+        if(hwnd_&&period!=framePeriod_&&SetTimer(hwnd_,1,period,nullptr))framePeriod_=period;
+    }
+    void onFrameTimer(){
+        if(!hwnd_)return;
+        if(!IsWindowVisible(hwnd_)||IsIconic(GetAncestor(hwnd_,GA_ROOT))){
+            lastTick_=0;setFramePeriod(hiddenPaintMs);return;
+        }
+        refresh();
     }
     void refresh(bool force=false){
         EditorState next=state_;
@@ -94,6 +104,7 @@ private:
             next.ribbonCents=ease(next.ribbonCents,next.fresh?float(next.renderedCents):0.f);
             next.ribbonWet=ease(next.ribbonWet,next.fresh?float(next.wet)/100.f:0.f);
             next.ribbonMotion.advance(next.orb,next.ribbonCents,next.ribbonWet,dt);
+            setFramePeriod(ribbonPaintInterval(framePeriod_,next.orb,orbTarget_,shownNote(next)>=0,true));
         }
         const bool changed=force||!same(next,state_);state_=next;if(changed&&hwnd_)InvalidateRect(hwnd_,nullptr,FALSE);
     }
@@ -442,7 +453,7 @@ private:
         case WM_ERASEBKGND:return 1;
         case WM_PAINT:{PAINTSTRUCT ps;HDC dc=BeginPaint(window,&ps);self->render(dc);EndPaint(window,&ps);return 0;}
         case WM_PRINTCLIENT:self->render(reinterpret_cast<HDC>(w));return 0;
-        case WM_TIMER:self->refresh();return 0;
+        case WM_TIMER:self->onFrameTimer();return 0;
         case WM_LBUTTONDOWN:{
             auto [x,y]=self->logical(GET_X_LPARAM(l),GET_Y_LPARAM(l));const auto cap=self->captionHit(x,y);
             if(cap>=0){self->captionPressed_=self->hoverControl_=cap;SetCapture(window);InvalidateRect(window,nullptr,FALSE);return 0;}

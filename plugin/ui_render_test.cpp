@@ -16,6 +16,8 @@ int main(){
     };
     for(int i=0;i<60;++i)state.ribbonMotion.advance(OrbLevels{},0,0,trailStep);
     if(!render(L"ui-default.png",1)||!render(L"ui-default-compact.png",.75f))return 1;
+    for(int i=0;i<90;++i)state.ribbonMotion.advance(OrbLevels{},0,0,trailStep);
+    if(state.ribbonMotion.at(0).activity!=0||!render(L"ui-idle-later-compact.png",.75f))return 1;
     state.config.set(antivals::ParameterId::Speed,12);
     state.config.set(antivals::ParameterId::Amount,100);
     state.config.set(antivals::ParameterId::Sustain,-100);
@@ -67,5 +69,15 @@ int main(){
     for(unsigned i=0;i<trailCount+2;++i)state.ribbonMotion.advance(OrbLevels{},0,0,trailStep);
     state.orb={};state.energyHistory={};state.ribbonCents=state.ribbonWet=0;state.fresh=false;state.config.set(antivals::ParameterId::Bypass,1);
     if(!render(L"ui-bypass.png",1)||!render(L"ui-bypass-compact.png",.75f))return 1;
+    state.config.set(antivals::ParameterId::Bypass,0);
+    std::array<double,60> idleMs{};
+    for(auto& t:idleMs){
+        state.ribbonMotion.advance(OrbLevels{},0,0,2*trailStep);
+        const auto start=std::chrono::steady_clock::now();
+        {Gdiplus::Graphics g(&bench);surface.paint(g,state);}
+        t=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
+    }
+    std::sort(idleMs.begin(),idleMs.end());
+    std::cout<<"idle cached paint median_ms="<<idleMs[30]<<" p95_ms="<<idleMs[56]<<" max_ms="<<idleMs.back()<<'\n';
     std::cout<<"native renderer snapshots written (offscreen, not host integration)\n";
 }
