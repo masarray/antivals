@@ -40,7 +40,7 @@ public:
         const double m=hzToMidi(pitch.hz,reference);
         const bool valid=pitch.voiced&&std::isfinite(m)&&m>=0&&m<=127&&std::isfinite(pitch.periodicity)&&pitch.periodicity>=.8&&pitch.periodicity<=1;
         if(!valid){
-            priorValid_=false;pending_=false;challenger_=-1;challengeAge_=0;
+            priorValid_=false;pending_=false;challenger_=vibratoCandidate_=-1;challengeAge_=vibratoAge_=0;
             gap_+=dt;gesture_.reset();gestureAge_=0;
             // Keep only musical memory for a brief ambiguous observation.
             // Returning unvoiced immediately never invents pitch or wet audio.
@@ -121,6 +121,22 @@ public:
                     center_=m;age_=0;
                 }
             }else{challenger_=-1;challengeAge_=0;}
+            // Vibrato is an ornament around a note center, not a license
+            // to lock a prior note forever. A sustained center sufficiently
+            // far from the old identity may admit a new vibrato note even
+            // without a flat landing. Do not recenter on an extremum.
+            if(!exact&&!identityChanged&&gesture==PitchGesture::Vibrato&&
+               target.target.note!=heldNote_&&std::abs(center_-heldNote_)>.75&&
+               std::abs(center_-target.target.note)<.45){
+                if(vibratoCandidate_!=target.target.note){
+                    vibratoCandidate_=target.target.note;vibratoAge_=dt;
+                }else vibratoAge_+=dt;
+                if(vibratoAge_>=.120){
+                    heldNote_=vibratoCandidate_;identityChanged=true;age_=0;
+                    challenger_=-1;challengeAge_=0;
+                    vibratoCandidate_=-1;vibratoAge_=0;
+                }
+            }else {vibratoCandidate_=-1;vibratoAge_=0;}
             if(!exact){
                 heldMask_=mask;
                 target={{heldNote_,true},heldSource_};
@@ -152,12 +168,12 @@ public:
     }
 private:
     void clearIdentity() noexcept {
-        heldNote_=challenger_=-1;heldSource_=EffectiveSource::Dry;
+        heldNote_=challenger_=vibratoCandidate_=-1;vibratoAge_=0;heldSource_=EffectiveSource::Dry;
         heldMask_=0;heldEpoch_=0;heldMode_=-1;challengeAge_=challengeMin_=challengeMax_=0;
     }
     // All state is per audio owner and bounded; no allocation or lookahead.
     GestureTracker gesture_{};double gestureAge_{};
-    int heldNote_{-1},challenger_{-1};EffectiveSource heldSource_{EffectiveSource::Dry};
+    int heldNote_{-1},challenger_{-1},vibratoCandidate_{-1};double vibratoAge_{};EffectiveSource heldSource_{EffectiveSource::Dry};
     std::uint16_t heldMask_{};std::uint64_t heldEpoch_{};
     double heldMode_{-1},challengeAge_{},challengeMin_{},challengeMax_{},gap_{},reference_{};
     double rate_{},center_{},pendingPitch_{},command_{},age_{},pendingAge_{};

@@ -69,6 +69,29 @@ int main(){
     check(noteFrames>0,"50ms intentional step not swallowed");
     for(int i=0;i<10;++i)step(69);
     check(step(69).target.target.note==69,"rapid return");
+    // Real vibrato often continues across a new note rather than stopping
+    // at a flat landing. The old identity must not lock the entire phrase;
+    // use sustained center evidence while retaining wide held vibrato.
+    unsigned vibratoCases=0,stableFrames=0;
+    for(double duration:{.10,.15,.20})for(double destination:{70.,71.,72.,76.})
+        for(double extent:{.55,.85,1.05}){
+            n.reset();frame=0;
+            c.set(ParameterId::Speed,45);c.set(ParameterId::Amount,100);
+            for(int i=0;i<400;++i){
+                const double t=i*.005;
+                const double m=69+(destination-69)*std::clamp((t-.6)/duration,0.,1.)
+                    +extent*std::sin(2*std::numbers::pi*5*t);
+                const auto o=step(m);
+                if(t>.3&&t<.6)check(o.target.target.note==69,"same-note vibrato identity preserved");
+                if(t>1.3){
+                    ++stableFrames;
+                    check(o.target.target.note==int(destination),"continuous vibrato lands on the new center");
+                    check(std::abs(o.correctionCents)<35,"no wrong-note pull after vibrato landing");
+                }
+            }
+            ++vibratoCases;
+        }
+    std::cout<<"vibrato_note_changes="<<vibratoCases<<" stable_destination_frames="<<stableFrames<<'\n';
     // A borrowed chord alters the allowed mask while a singer glides
     // through several notes. It must not quantize a new intermediate note
     // while the previous melody note remains valid in the same guide.
