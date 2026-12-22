@@ -2,7 +2,7 @@
 #include <array>
 namespace antivals::ui {
 // Figma 1:2, canonical 1080x710 logical coordinates. No framework dependency.
-struct Rect {int x,y,w,h;constexpr bool contains(double px,double py)const noexcept{return px>=x&&py>=y&&px<x+w&&py<y+h;}};
+struct Rect {int x,y,w,h;constexpr bool operator==(const Rect&)const noexcept=default;constexpr bool contains(double px,double py)const noexcept{return px>=x&&py>=y&&px<x+w&&py<y+h;}};
 inline constexpr int width=1080,height=710;
 inline constexpr Rect source{260,14,90,33},preset{363,14,240,33},bypass{978,14,83,33};
 inline constexpr Rect hostPower{986,15,30,30},hostClose{1023,15,30,30};

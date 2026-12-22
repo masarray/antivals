@@ -42,7 +42,7 @@ private:
     std::vector<std::filesystem::path> userPresets_;
     std::vector<PopupItem> popup_;Rect popupRect_{};int popupKind_{-1},popupHover_{-1},popupRows_{};
     const wchar_t* groupNotice_{};ULONGLONG groupNoticeUntil_{};
-    int hoverControl_{-1},captionPressed_{-1};
+    int hoverControl_{-1},captionPressed_{-1};FeedbackTarget feedback_{};
     Config dragBefore_{};ParameterId numericId_{};std::string numeric_;bool numericReplace_{},numericError_{};
     const wchar_t* tip_{};ULONGLONG tipSince_{};double tipX_{},tipY_{};
     std::uint64_t lastLive_{};unsigned lastOrbSerial_{};bool haveOrbSerial_{};ULONGLONG lastPoll_{},lastTick_{};OrbLevels orbTarget_{};
@@ -271,6 +271,31 @@ private:
             g.DrawImage(&b,Gdiplus::Rect(r.x,r.y,r.w,r.h),0,0,48,48,Gdiplus::UnitPixel);
         }
     }
+    void paintInteractionFeedback(Gdiplus::Graphics& g){
+        using namespace Gdiplus;
+        if(popupKind_>=0||static_cast<unsigned>(numericId_))return;
+        auto f=feedback_;
+        const bool dragging=static_cast<unsigned>(drag_)!=0;
+        if(dragging)f={drag_==ParameterId::Speed?speed:amount,FeedbackKind::Dial};
+        if(f.kind==FeedbackKind::None)return;
+        if((f.bounds==undoButton&&!workflow().canUndo())||(f.bounds==redoButton&&!workflow().canRedo()))return;
+        auto r=f.bounds;
+        if(f.kind==FeedbackKind::Dial){
+            const float inset=10.f;
+            Pen soft(Color(dragging?120:52,182,137,255),dragging?5.f:3.f);
+            g.DrawEllipse(&soft,float(r.x)+inset,float(r.y)+inset,float(r.w)-2*inset,float(r.h)-2*inset);
+        }else{
+            // Soft light inside the actual interactive surface, rather than
+            // a focus rectangle or full-panel border.
+            if(f.kind==FeedbackKind::WhiteKey){r.y+=r.h-39;r.h=37;}
+            RectF area(float(r.x+3),float(r.y+3),float(r.w-6),float(r.h-6));
+            LinearGradientBrush light(PointF(area.X,area.Y),PointF(area.X,area.GetBottom()),
+                Color(47,178,228,255),Color(8,171,121,255));
+            g.FillRectangle(&light,area);
+            Pen glint(Color(85,211,241,255),1.f);
+            g.DrawLine(&glint,area.X+2,area.Y+1,area.GetRight()-2,area.Y+1);
+        }
+    }
     void paintWorkflow(Gdiplus::Graphics& g){
         using namespace Gdiplus;
         const auto& w=workflow();
@@ -388,7 +413,7 @@ private:
         if(aButton.contains(px,py)||bButton.contains(px,py)){chooseSlot(bButton.contains(px,py)?1:0);return;}
         if(copyButton.contains(px,py)){workflow().copyToOther(currentConfig());controller->setDirty(true);return;}
         if(openPresetButton.contains(px,py)||savePresetButton.contains(px,py)){presetFile(savePresetButton.contains(px,py));return;}
-        if(static_cast<unsigned>(id)){dragBefore_=currentConfig();drag_=id;controller->linkDrag(true);dragStart_=normalize(id,state_.config.get(id));dragY_=int(py);controller->beginEdit(static_cast<std::uint32_t>(id));SetCapture(hwnd_);return;}
+        if(static_cast<unsigned>(id)){dragBefore_=currentConfig();drag_=id;controller->linkDrag(true);dragStart_=normalize(id,state_.config.get(id));dragY_=int(py);controller->beginEdit(static_cast<std::uint32_t>(id));SetCapture(hwnd_);InvalidateRect(hwnd_,nullptr,FALSE);return;}
         if(source.contains(px,py)){menu(0,source);return;}
         if(preset.contains(px,py)){menu(4,preset);return;}
         if(scale.contains(px,py)||key.contains(px,py)){menu(1,scale.contains(px,py)?scale:key);return;}
@@ -405,7 +430,7 @@ private:
         try{
             if(!buffer_||buffer_->GetWidth()!=static_cast<UINT>(r.right)||buffer_->GetHeight()!=static_cast<UINT>(r.bottom))
                 buffer_=std::make_unique<Gdiplus::Bitmap>(r.right,r.bottom,PixelFormat32bppPARGB);
-            {Gdiplus::Graphics off(buffer_.get());off.ScaleTransform(float(r.right)/width,float(r.bottom)/height);surface_.paint(off,state_);paintWorkflow(off);paintPopup(off);}
+            {Gdiplus::Graphics off(buffer_.get());off.ScaleTransform(float(r.right)/width,float(r.bottom)/height);surface_.paint(off,state_);paintWorkflow(off);paintInteractionFeedback(off);paintPopup(off);}
             Gdiplus::Graphics on(dc);on.SetCompositingMode(Gdiplus::CompositingModeSourceCopy);on.SetInterpolationMode(Gdiplus::InterpolationModeNearestNeighbor);on.DrawImage(buffer_.get(),Gdiplus::Rect(0,0,r.right,r.bottom),0,0,r.right,r.bottom,Gdiplus::UnitPixel);
         }catch(...){FillRect(dc,&r,static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));}
     }
@@ -428,8 +453,8 @@ private:
         case WM_CHAR:if(static_cast<unsigned>(self->numericId_)){self->numericChar(wchar_t(w));return 0;}break;
         case WM_KEYDOWN:if(w==VK_ESCAPE&&self->popupKind_>=0){self->dismiss();return 0;}if(static_cast<unsigned>(self->numericId_)){if(w==VK_ESCAPE)self->endNumeric(false);return 0;}if(GetKeyState(VK_CONTROL)&0x8000){if(w=='Z'||w=='Y'){self->historyAction(w=='Y');return 0;}}break;
         case WM_KILLFOCUS:if(self->popupKind_>=0)self->dismiss();self->endNumeric(false);self->tip_=nullptr;break;
-        case WM_MOUSELEAVE:self->tip_=nullptr;self->hoverControl_=-1;InvalidateRect(window,nullptr,FALSE);return 0;
-        case WM_MOUSEMOVE:{auto [x,y]=self->logical(GET_X_LPARAM(l),GET_Y_LPARAM(l));const auto cap=self->captionHit(x,y);if(cap!=self->hoverControl_){self->hoverControl_=cap;InvalidateRect(window,nullptr,FALSE);}const auto tip=self->tooltip(x,y);if(tip!=self->tip_){self->tip_=tip;self->tipSince_=GetTickCount64();self->tipX_=x;self->tipY_=y;}TRACKMOUSEEVENT track{sizeof(TRACKMOUSEEVENT),TME_LEAVE,window,0};TrackMouseEvent(&track);}if(self->popupKind_>=0){auto [x,y]=self->logical(GET_X_LPARAM(l),GET_Y_LPARAM(l));const int i=self->menuHit(x,y);if(i!=self->popupHover_){self->popupHover_=i;InvalidateRect(window,nullptr,FALSE);}return 0;}if(static_cast<unsigned>(self->drag_)){auto [x,y]=self->logical(GET_X_LPARAM(l),GET_Y_LPARAM(l));(void)x;self->edit(self->drag_,self->dragStart_+(self->dragY_-y)/((w&MK_SHIFT)?1000.:200.),false);}return 0;
+        case WM_MOUSELEAVE:self->tip_=nullptr;self->hoverControl_=-1;self->feedback_={};InvalidateRect(window,nullptr,FALSE);return 0;
+        case WM_MOUSEMOVE:{auto [x,y]=self->logical(GET_X_LPARAM(l),GET_Y_LPARAM(l));const auto cap=self->captionHit(x,y);const auto feedback=feedbackAt(x,y,self->state_.hostCaption);if(feedback!=self->feedback_){self->feedback_=feedback;InvalidateRect(window,nullptr,FALSE);}{static const HCURSOR arrow=LoadCursorW(nullptr,MAKEINTRESOURCEW(32512)),hand=LoadCursorW(nullptr,MAKEINTRESOURCEW(32649)),vertical=LoadCursorW(nullptr,MAKEINTRESOURCEW(32645));SetCursor(static_cast<unsigned>(self->drag_)||feedback.kind==FeedbackKind::Dial?vertical:cap>=0||feedback.kind!=FeedbackKind::None?hand:arrow);}if(cap!=self->hoverControl_){self->hoverControl_=cap;InvalidateRect(window,nullptr,FALSE);}const auto tip=self->tooltip(x,y);if(tip!=self->tip_){self->tip_=tip;self->tipSince_=GetTickCount64();self->tipX_=x;self->tipY_=y;}TRACKMOUSEEVENT track{sizeof(TRACKMOUSEEVENT),TME_LEAVE,window,0};TrackMouseEvent(&track);}if(self->popupKind_>=0){auto [x,y]=self->logical(GET_X_LPARAM(l),GET_Y_LPARAM(l));const int i=self->menuHit(x,y);if(i!=self->popupHover_){self->popupHover_=i;InvalidateRect(window,nullptr,FALSE);}return 0;}if(static_cast<unsigned>(self->drag_)){auto [x,y]=self->logical(GET_X_LPARAM(l),GET_Y_LPARAM(l));(void)x;self->edit(self->drag_,self->dragStart_+(self->dragY_-y)/((w&MK_SHIFT)?1000.:200.),false);}return 0;
         case WM_MOUSEWHEEL:{POINT p{GET_X_LPARAM(l),GET_Y_LPARAM(l)};ScreenToClient(window,&p);auto [x,y]=self->logical(p.x,p.y);const auto id=dialAt(x,y);if(static_cast<unsigned>(id)){const double delta=double(GET_WHEEL_DELTA_WPARAM(w))/WHEEL_DELTA;self->edit(id,normalize(id,self->state_.config.get(id)+delta),true);return 0;}if(reference.contains(x,y)){self->edit(ParameterId::Reference,normalize(ParameterId::Reference,self->state_.config.get(ParameterId::Reference)+(GET_WHEEL_DELTA_WPARAM(w)>0?1:-1)),true);return 0;}break;}
         case WM_LBUTTONUP:{
             const auto cap=self->captionPressed_;self->captionPressed_=-1;

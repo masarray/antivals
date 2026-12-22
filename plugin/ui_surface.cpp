@@ -3,6 +3,7 @@
 #include "../model/audition_profile.hpp"
 #include <cwchar>
 #include <numbers>
+#include <string_view>
 namespace antivals::ui {
 using namespace Gdiplus;
 namespace {
@@ -29,24 +30,45 @@ template<std::size_t N>void ring(Graphics& g,const Tick(&ticks)[N],double value)
     const auto n=static_cast<std::size_t>(std::clamp(std::llround(value*N),0ll,static_cast<long long>(N)));
     for(std::size_t i=0;i<n;++i){
         const double a=double(i)/N;
-        const BYTE r=static_cast<BYTE>(178+70*a),gc=static_cast<BYTE>(181-56*a);
-        // Static surface cache: two inexpensive luminous strokes, no blur.
-        Pen glow(Color(52,r,gc,255),ticks[i].width+2.6f);
-        Pen p(Color(255,r,gc,255),ticks[i].width+.38f);
+        const BYTE r=static_cast<BYTE>(177+78*a),gc=static_cast<BYTE>(241-116*a);
+        // Cached static outer glow + bright LED core, no real-time blur.
+        Pen halo(Color(38,r,gc,255),ticks[i].width+6.f);
+        Pen glow(Color(115,r,gc,255),ticks[i].width+2.8f);
+        Pen p(Color(255,r,gc,255),ticks[i].width+.55f);
+        g.DrawLine(&halo,ticks[i].x1,ticks[i].y1,ticks[i].x2,ticks[i].y2);
         g.DrawLine(&glow,ticks[i].x1,ticks[i].y1,ticks[i].x2,ticks[i].y2);
         g.DrawLine(&p,ticks[i].x1,ticks[i].y1,ticks[i].x2,ticks[i].y2);
     }
 }
-void digits(Graphics& g,Bitmap& a,int value,int cx,int cy,float scale){
-    const auto text=std::to_wstring(value);
+void dotoText(Graphics& g,Bitmap& a,std::wstring_view text,int cx,int cy,float scale){
+    if(text.empty())return;
+    constexpr std::wstring_view alphabet=L"ABCDEFGHILMNORSTU#bm/";
     const float advance=36.f*scale,w=52.f*scale,h=60.f*scale;
     const float left=float(cx)-(float(text.size()-1)*advance+w)*.5f;
     ImageAttributes attrs;attrs.SetWrapMode(WrapModeTileFlipXY);
     for(unsigned i=0;i<text.size();++i){
-        const unsigned index=text[i]==L'-'?10u:unsigned(text[i]-L'0');
-        g.DrawImage(&a,RectF(left+i*advance,float(cy)-h*.5f,w,h),
-                    float(index*52),840.f,52.f,60.f,UnitPixel,&attrs);
+        const wchar_t c=text[i]==L'\u266f'?L'#':text[i]==L'\u266d'?L'b':text[i];
+        int sx=0,sy=840;
+        if(c>=L'0'&&c<=L'9')sx=int(c-L'0')*52;
+        else if(c==L'-'||c==L'\u2212'||c==L'\u2014')sx=520;
+        else {const auto idx=alphabet.find(c);if(idx==alphabet.npos)continue;
+            if(idx<20){sx=520+int(idx%10)*52;sy=720+int(idx/10)*60;}else sx=572;}
+        g.DrawImage(&a,RectF(left+i*advance,float(cy)-h*.5f,w,h),float(sx),float(sy),52.f,60.f,UnitPixel,&attrs);
     }
+}
+void digits(Graphics& g,Bitmap& a,int value,int cx,int cy,float scale){
+    dotoText(g,a,std::to_wstring(value),cx,cy,scale);
+}
+void activeKeyLamp(Graphics& g,const antivals::ui::Rect& r,bool black){
+    const RectF face(float(r.x+5),float(r.y+3),float(r.w-10),float(r.h-(black?9:8)));
+    LinearGradientBrush glass(PointF(face.X,face.Y),PointF(face.X,face.Y+face.Height),
+        Color(255,235,255,249),Color(255,0,180,151));
+    Color stops[]={Color(255,216,255,246),Color(255,99,255,217),Color(255,6,221,181),Color(255,0,171,143)};
+    REAL at[]={0.f,.22f,.76f,1.f};glass.SetInterpolationColors(stops,at,4);
+    g.FillRectangle(&glass,face);
+    Pen halo(Color(105,29,255,205),5.f),core(Color(250,166,255,239),1.7f);
+    g.DrawRectangle(&halo,face);g.DrawRectangle(&core,face);
+    SolidBrush highlight(Color(255,230,255,251));g.FillRectangle(&highlight,face.X+3,face.GetBottom()-4,face.Width-6,2.5f);
 }
 }
 Surface::~Surface(){staticLayer_.reset();for(auto& strip:historyStrips_)strip.reset();atlas_.reset();if(stream_)stream_->Release();if(token_)GdiplusShutdown(token_);}
@@ -147,38 +169,37 @@ void Surface::paintStatic(Graphics& g,const EditorState& s,KeyPanel kp)const{
         const auto r=whiteKey(i);int n=whiteNotes[i],sprite=(mask&(1<<n))?0:124;
         if(detected>=0&&detected%12==n)sprite=248;
         crop(g,a,r,sprite,720,122,112);
+        if(detected>=0&&detected%12==n)activeKeyLamp(g,r,false);
         label(g,notes[n],float(r.x),648,float(r.w),28,15,Color(255,42,34,57));
     }
     for(int i=0;i<5;++i){
         const auto r=blackKey(i);int n=blackNotes[i];
         crop(g,a,r,(mask&(1<<n))?444:372,720,70,68);
-        label(g,notes[n],float(r.x),585,float(r.w),36,12,whiteInk);
-        if(detected>=0&&detected%12==n){Pen outline(accent,2.f);g.DrawRectangle(&outline,r.x+5,r.y+2,r.w-10,r.h-9);SolidBrush b(accent);g.FillRectangle(&b,r.x+9,r.y+r.h-13,r.w-18,3);}
+        const bool lit=detected>=0&&detected%12==n;
+        if(lit)activeKeyLamp(g,r,true);
+        label(g,notes[n],float(r.x),585,float(r.w),36,12,lit?Color(255,15,52,55):whiteInk);
     }
     // The keyboard is the manual note editor, not the live guide readout.
     label(g,src>=2?L"Manual scale":L"Scale",22,539,190,24,12,muted,false);
     std::wstring value;
     const wchar_t* detail=L"";
-    bool ready=true;
     switch(kp.mode){
-        case KeyPanelMode::ChooseMusic:value=L"No source";detail=L"Choose music";ready=false;break;
-        case KeyPanelMode::Listening:value=L"Listening";detail=L"Play music";ready=false;break;
-        case KeyPanelMode::Unavailable:value=L"No guide";detail=L"Music unavailable";ready=false;break;
+        case KeyPanelMode::ChooseMusic:value=L"NO SOURCE";detail=L"Choose music";break;
+        case KeyPanelMode::Listening:value=L"LISTENING";detail=L"Play music";break;
+        case KeyPanelMode::Unavailable:value=L"NO GUIDE";detail=L"Music unavailable";break;
         case KeyPanelMode::Midi:value=L"MIDI";detail=L"Note control";break;
         default:{
             const int keyRoot=majorRootForMask(kp.mask);
-            if(kp.mask==4095){value=L"Chromatic";detail=kp.mode==KeyPanelMode::Music?L"From music":L"All notes";}
-            else if(kp.mask==0){value=L"Off";detail=L"No notes selected";ready=false;}
+            if(kp.mask==4095){value=L"CHROMATIC";detail=kp.mode==KeyPanelMode::Music?L"From music":L"All notes";}
+            else if(kp.mask==0){value=L"OFF";detail=L"No notes selected";}
             else if(keyRoot>=0){value=std::wstring(notes[keyRoot])+L" / "+notes[(keyRoot+9)%12]+L"m";
                 detail=kp.mode==KeyPanelMode::Music?L"From music":L"Major / minor";}
-            else{value=kp.mode==KeyPanelMode::Music?L"Music notes":L"Custom";detail=kp.mode==KeyPanelMode::Music?L"From music":L"Selected notes";}
+            else{value=kp.mode==KeyPanelMode::Music?L"MUSIC NOTES":L"CUSTOM";detail=kp.mode==KeyPanelMode::Music?L"From music":L"Selected notes";}
         }break;
     }
     label(g,L"KEY / SCALE",906,574,152,24,10,muted);
-    const float size=value.size()>8?22.f:28.f;
-    const Color keyInk=ready?Color(255,193,250,255):whiteInk;
-    if(ready){label(g,value.c_str(),908,600,148,45,size+1,Color(45,56,217,255),true,true);}
-    label(g,value.c_str(),908,600,148,45,size,keyInk,true,true);
+    const float panelScale=std::min(.68f,132.f/(36.f*float(value.size()-1)+52.f));
+    dotoText(g,a,value,982,624,panelScale);
     label(g,detail,908,644,148,24,12,muted);
 }
 void Surface::paint(Graphics& g,const EditorState& s)const{
@@ -226,17 +247,17 @@ void Surface::paint(Graphics& g,const EditorState& s)const{
         Matrix transform(288.f*ringAspect,0.f,0.f,288.f,ringX-144.f*ringAspect,ringY-144.f);
         gradient.SetTransform(&transform);
         if(age==0){
-            Pen halo(Color(BYTE(17+31*pose.activity),94,123,255),13.f);g.DrawLines(&halo,points.data(),int(points.size()));
-            Pen glow(Color(BYTE(40+54*pose.activity),142,168,255),6.f);g.DrawLines(&glow,points.data(),int(points.size()));
-            Pen inner(Color(BYTE(61+53*pose.activity),207,222,255),3.3f);g.DrawLines(&inner,points.data(),int(points.size()));
+            Pen halo(Color(BYTE(22+46*pose.activity),94,123,255),13.f);g.DrawLines(&halo,points.data(),int(points.size()));
+            Pen glow(Color(BYTE(52+78*pose.activity),142,168,255),6.f);g.DrawLines(&glow,points.data(),int(points.size()));
+            Pen inner(Color(BYTE(80+75*pose.activity),207,222,255),3.3f);g.DrawLines(&inner,points.data(),int(points.size()));
         }
         Pen line(&gradient,age?ringStroke(unsigned(age))+.14f:2.15f);g.DrawLines(&line,points.data(),int(points.size()));
     }
     if(noteDetected>=0){
         const auto note=std::wstring(notes[noteDetected%12])+std::to_wstring(noteDetected/12-1);
-        label(g,note.c_str(),ringX-200,238,400,108,72,whiteInk,true,true);
+        dotoText(g,*atlas_,note,int(ringX),292,1.65f);
     }else{
-        label(g,L"\u2014",ringX-200,238,400,108,65,whiteInk);
+        dotoText(g,*atlas_,L"\u2014",int(ringX),292,1.40f);
     }
     // One concise status only when its information matters.
     if(isBypassed)label(g,L"Bypassed",ringX-200,410,400,21,12,muted);

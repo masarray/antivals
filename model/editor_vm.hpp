@@ -118,6 +118,24 @@ inline ParameterId dialAt(double x,double y)noexcept{
         if(dx*dx+dy*dy<=r.w*r.w*.25)return pair.second;
     }return static_cast<ParameterId>(0);
 }
+enum class FeedbackKind {None,Button,Dial,WhiteKey,BlackKey};
+struct FeedbackTarget {
+    Rect bounds{};FeedbackKind kind{FeedbackKind::None};
+    bool operator==(const FeedbackTarget&)const noexcept=default;
+};
+inline FeedbackTarget feedbackAt(double x,double y,bool hostCaption)noexcept{
+    const auto dial=dialAt(x,y);
+    if(dial==ParameterId::Speed)return {speed,FeedbackKind::Dial};
+    if(dial==ParameterId::Amount)return {amount,FeedbackKind::Dial};
+    for(auto r:{source,preset,key,scale,reference,advanced,undoButton,redoButton,aButton,copyButton,bButton,openPresetButton,savePresetButton,resetMask})
+        if(r.contains(x,y))return {r,FeedbackKind::Button};
+    if(!hostCaption&&bypass.contains(x,y))return {bypass,FeedbackKind::Button};
+    if(stabilizer.contains(x,y))return {{24+70*std::clamp(int((x-24)/70),0,3),504,70,30},FeedbackKind::Button};
+    for(int i=0;i<5;++i)if(blackKey(i).contains(x,y))return {blackKey(i),FeedbackKind::BlackKey};
+    for(int i=0;i<7;++i)if(whiteKey(i).contains(x,y))return {whiteKey(i),FeedbackKind::WhiteKey};
+    // LCD, read-only voice/mode and informational key readout are not buttons.
+    return {};
+}
 inline int shownNote(const EditorState& s)noexcept{
     const int n=s.displayTracked?s.displayNote:s.telemetry.note;
     return s.fresh&&n>=0&&n<=127?n:-1;

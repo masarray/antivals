@@ -9,3 +9,5 @@ the original glyph contours are not modified. Generate the JSON using
 fontTools TTFont.getBestCmap(), getGlyphSet(), SVGPathPen and BoundsPen as in
 the build-time asset derivation. No external runtime font, rasterizer or
 network access is required.
+
+The display atlas now also contains unmodified outlines for A–G, other Latin display letters, ASCII #/b, m and slash, from the same exact Black font. The additional outlines are in `doto-black-display-paths.json`. No runtime font installation is required.

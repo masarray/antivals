@@ -215,9 +215,20 @@ for i,glyph in enumerate(doto):
     # All digits share the same advance and bounding width; minus aligns to
     # the same baseline, not the bounding-box center of its own shape.
     group=node(root,"g",transform=f"translate({i*52+26} 870) scale(.065 -.065) translate(-250 -350)")
-    node(group,"path",d=glyph["d"],fill="#a995ff",stroke="#b6a1ff",stroke_width=45,stroke_opacity=".30",stroke_linejoin="round")
+    node(group,"path",d=glyph["d"],fill="#a995ff",stroke="#b6a1ff",stroke_width=85,stroke_opacity=".32",stroke_linejoin="round")
+    node(group,"path",d=glyph["d"],fill="#ddbaff",stroke="#d6baff",stroke_width=36,stroke_opacity=".68",stroke_linejoin="round")
     node(group,"path",d=glyph["d"],fill="#fff9ff")
 
+# Doto Black glyphs from the same exact canonical font as the digits.
+# Only unused atlas cells are occupied; no bigger bitmap or runtime font load.
+display=json.loads(master.with_name("doto-black-display-paths.json").read_text())
+if "".join(g["char"] for g in display)!="ABCDEFGHILMNORSTU#bm/":raise ValueError("Doto display glyphs")
+for i,glyph in enumerate(display):
+    x,y=(520+i%10*52,720+i//10*60) if i<20 else (572,840)
+    group=node(root,"g",transform=f"translate({x+26} {y+30}) scale(.065 -.065) translate(-250 -350)")
+    node(group,"path",d=glyph["d"],fill="#5ce9ff",stroke="#65ddff",stroke_width=85,stroke_opacity=".34",stroke_linejoin="round")
+    node(group,"path",d=glyph["d"],fill="#b8ffff",stroke="#a9faff",stroke_width=36,stroke_opacity=".68",stroke_linejoin="round")
+    node(group,"path",d=glyph["d"],fill="#efffff")
 E.ElementTree(root).write(target/"atlas.svg",encoding="utf-8",xml_declaration=True)
 with (target/"ui_ticks.hpp").open("w",encoding="utf-8") as out:
     out.write("#pragma once\nnamespace antivals::ui {\nstruct Tick{float x1,y1,x2,y2,width;};\n")
