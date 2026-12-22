@@ -158,8 +158,8 @@ void Surface::paintStatic(Graphics& g,const EditorState& s,KeyPanel kp)const{
     ring(g,speedTicks,normalize(ParameterId::Speed,c.get(ParameterId::Speed)));
     ring(g,amountTicks,normalize(ParameterId::Amount,c.get(ParameterId::Amount)));
     const double displayedSpeed=c.get(ParameterId::Speed)==0?-c.get(ParameterId::HardLead):c.get(ParameterId::Speed);
-    digits(g,a,int(std::lround(displayedSpeed)),139,278,1.20f);
-    digits(g,a,int(std::lround(c.get(ParameterId::Amount))),941,277,1.10f);
+    digits(g,a,int(std::lround(displayedSpeed)),139,278,56.f/65.f);
+    digits(g,a,int(std::lround(c.get(ParameterId::Amount))),941,277,52.f/65.f);
 
     const int detected=shownNote(s);
     const wchar_t* st[]={L"Off",L"Short",L"Mid",L"Long"};
@@ -198,7 +198,7 @@ void Surface::paintStatic(Graphics& g,const EditorState& s,KeyPanel kp)const{
         }break;
     }
     label(g,L"KEY / SCALE",906,574,152,24,10,muted);
-    const float panelScale=std::min(.68f,132.f/(36.f*float(value.size()-1)+52.f));
+    const float panelScale=std::min(value.size()>8?20.f/65.f:.68f,132.f/(36.f*float(value.size()-1)+52.f));
     dotoText(g,a,value,982,624,panelScale);
     label(g,detail,908,644,148,24,12,muted);
 }
@@ -255,9 +255,9 @@ void Surface::paint(Graphics& g,const EditorState& s)const{
     }
     if(noteDetected>=0){
         const auto note=std::wstring(notes[noteDetected%12])+std::to_wstring(noteDetected/12-1);
-        dotoText(g,*atlas_,note,int(ringX),292,1.65f);
+        dotoText(g,*atlas_,note,int(ringX),292,72.f/65.f);
     }else{
-        dotoText(g,*atlas_,L"\u2014",int(ringX),292,1.40f);
+        dotoText(g,*atlas_,L"\u2014",int(ringX),292,72.f/65.f);
     }
     // One concise status only when its information matters.
     if(isBypassed)label(g,L"Bypassed",ringX-200,410,400,21,12,muted);

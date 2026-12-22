@@ -30,24 +30,15 @@ for ident,colors in {
 relight_gradient("key-enabled-v4",("#a89fc2","#e0d0ff","#c5a5ff","#9d72fa","#8055d9"))
 relight_gradient("key-detected-v4",("#7ebdbb","#e4fff6","#73f6d6","#2acbc0","#158f9c"))
 relight_gradient("black-enabled-v4",("#a98bea","#7855b4","#513a82","#2b203f"))
-halo=list(find(root,"halo"))
-if len(halo)!=3:raise ValueError("Unexpected orb halo")
-for stop,color,opacity in zip(halo,("#7652c8","#4b397e","#1b1726"),(".21",".20","0")):
-    stop.set("stop-color",color);stop.set("stop-opacity",opacity)
 defs=root.find(tag("defs"))
-# Radial lights terminate at zero opacity at their ellipse boundaries.
-# Move the ellipse itself, not the gradient center, to avoid hard rims.
-lights=[("aurora-violet",540,292,249,153,"#7560b0",".19"),
-        ("aurora-blue",446,325,170,114,"#426aa8",".13"),
-        ("aurora-rose",636,247,159,113,"#946381",".10")]
 pitchLayer=find(root,"pitch-spectrum")
-for ident,cx,cy,rx,ry,color,alpha in lights:
-    grad=node(defs,"radialGradient",id=ident,cx=".5",cy=".5",r=".5")
-    node(grad,"stop",offset="0",stop_color=color,stop_opacity=alpha)
-    node(grad,"stop",offset=".54",stop_color=color,stop_opacity=str(float(alpha)*.38))
-    node(grad,"stop",offset=".82",stop_color=color,stop_opacity=str(float(alpha)*.045))
-    node(grad,"stop",offset="1",stop_color=color,stop_opacity="0")
-    pitchLayer.insert(0,E.Element(tag("ellipse"),{"cx":str(cx),"cy":str(cy),"rx":str(rx),"ry":str(ry),"fill":"url(#"+ident+")"}))
+# Match the approved Figma 47:16 optical backlight exactly. The legacy
+# nested halo and three extra colored washes made native glass too purple.
+remove(pitchLayer,lambda c:c.tag==tag("ellipse"))
+grad=node(defs,"radialGradient",id="aurora-violet",cx=".5",cy=".5",r=".5")
+for pos,col,op in ((0,"#7060a7",".28"),(.55,"#4e3e80",".13"),(1,"#342949","0")):
+    node(grad,"stop",offset=pos,stop_color=col,stop_opacity=op)
+pitchLayer.insert(0,E.Element(tag("ellipse"),{"cx":"540","cy":"292","rx":"250","ry":"158","fill":"url(#aurora-violet)","opacity":".30"}))
 # Static optical glass: contact shadows, chrome rim, directional reflection;
 # no per-frame blur or shape work in the renderer.
 def glass_gradient(ident, stops, radial=False):
