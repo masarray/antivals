@@ -96,7 +96,7 @@ header=find(root,"header")
 for c in list(header):
     x=float(c.get("x","-1"))
     if c.get("id","") in ("undo-icon","redo-icon","preset-chevron") or (c.tag==tag("rect") and x in (711,713,978)) or (c.tag==tag("text") and x in (475,731,768,897,1019.5)) or c.tag==tag("circle"):header.remove(c)
-node(header,"rect",x=260,y=14,width=90,height=33,rx=8,fill="#17151e",stroke="#423b4b",stroke_width=".8")
+node(header,"rect",x=260,y=10,width=90,height=40,rx=8,fill="#17151e",stroke="#423b4b",stroke_width=".8")
 node(header,"path",d="M332 28 L337 33 L342 28",fill="none",stroke="#bfb5ce",stroke_width="1.5",stroke_linecap="round")
 
 node(header,"path",d="M579 28 L584 33 L589 28",fill="none",stroke="#bfb5ce",stroke_width="1.5",stroke_linecap="round")
@@ -104,7 +104,16 @@ node(header,"path",d="M579 28 L584 33 L589 28",fill="none",stroke="#bfb5ce",stro
 setup=find(root,"musical-setup")
 remove(setup,lambda c:c.tag==tag("text") and c.get("y")=="106")
 remove(setup,lambda c:c.get("id") in ("setup-chevron-0","setup-chevron-3"))
-text(setup,33,106,"Auto · 70–1000 Hz",13,"#aaa3b7")
+text(setup,33,106,"Auto · 70–1000 Hz",16,"#e2ddeb")
+# Clear type hierarchy at the 75% host size; static artwork stays cached.
+for r in header:
+    if r.tag==tag("rect") and r.get("x")=="363":
+        r.set("y","10");r.set("height","40");r.set("rx","18")
+for r in setup:
+    if r.tag==tag("rect"):
+        r.set("y","83");r.set("height","36");r.set("rx","8")
+    if r.tag==tag("text") and r.get("y")=="81":
+        r.set("y","75");r.set("font-size","14");r.set("fill","#d5cede")
 # Recess read-only status fields; raised, lit faces for real actions.
 control=node(defs,"linearGradient",id="aurora-control",x1="0",y1="0",x2="0",y2="1")
 node(control,"stop",offset="0",stop_color="#373240")
@@ -159,7 +168,15 @@ for dial in ("speed","amount","sustain"):
         root.remove(g) # Sustain remains a fully editable Advanced parameter.
 mode=find(root,"mode-and-heatmap")
 remove(mode,lambda c:(c.tag==tag("rect") and (c.get("y")=="506" or (float(c.get("x","0"))>=365 and 497<=float(c.get("y","0"))<=532))) or (c.tag==tag("text") and c.text in ("Off","Short","Mid","Long")))
+for c in mode:
+    if c.tag==tag("rect") and c.get("x")=="22" and c.get("y")=="504":
+        c.set("y","501");c.set("height","36");c.set("rx","18")
+    if c.tag==tag("text") and c.text in ("NOTE STABILIZER","IN","OUT"):
+        c.set("font-size","13");c.set("fill","#d5cede")
 scale=find(root,"scale-editor")
+for c in scale:
+    if c.tag==tag("text") and c.text=="Reset":
+        c.set("font-size","15");c.set("fill","#e8e3ef")
 remove(scale,lambda c:c.get("id","").startswith(("white-","black-")) or (c.tag==tag("text") and c.text in ("E","ROOT NOTE","Audition","Scale")) or (c.tag==tag("rect") and c.get("x")=="923") or (c.tag==tag("path") and c.get("d","").startswith("M943 649")))
 # Same glossy LCD material as the main display. Dynamic key/scale labels are
 # drawn from accepted presentation state (not baked note counts).

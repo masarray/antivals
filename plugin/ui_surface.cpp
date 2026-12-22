@@ -137,24 +137,24 @@ void Surface::paintStatic(Graphics& g,const EditorState& s,KeyPanel kp)const{
     }
 
     const auto src=std::clamp(int(c.get(ParameterId::Source)),0,3);
-    label(g,sources[src],270,14,61,33,13,whiteInk,false);
-    label(g,presetName(c),373,14,197,33,13,whiteInk);
+    label(g,sources[src],270,headerY,61,headerH,16,whiteInk,false);
+    label(g,presetName(c),373,headerY,197,headerH,17,whiteInk);
     // Workflow controls occupy this header region in NativeEditor.
     const bool isBypassed=c.get(ParameterId::Bypass)!=0||(s.hostCaption&&s.captionPower>0);
     if(!s.hostCaption){
         roundFill(g,bypass,isBypassed?Color(255,94,68,119):Color(255,38,35,45),16);
-        label(g,isBypassed?L"Bypassed":L"Bypass",978,14,83,33,13,whiteInk);
+        label(g,isBypassed?L"Bypassed":L"Bypass",978,headerY,83,headerH,16,whiteInk);
     }
     const int mask=int(c.get(ParameterId::ManualMask));
     const int root=majorRootForMask(mask);
     const auto keys=root<0?std::wstring(L"Select"):std::wstring(notes[root])+L" / "+notes[(root+9)%12];
-    label(g,keys.c_str(),254,88,74,28,13,whiteInk,false);
-    label(g,mask==4095?L"Chromatic":root>=0?L"Maj / Min":L"Custom",375,88,115,28,13,whiteInk,false);
-    const auto profile=std::wstring(L"Live audition \u00b7 ")+std::to_wstring(liveAuditionDelayMs)+L" ms";
-    label(g,profile.c_str(),537,88,164,28,13,whiteInk,false);
+    label(g,keys.c_str(),254,setupY,74,setupH,16,whiteInk,false);
+    label(g,mask==4095?L"Chromatic":root>=0?L"Maj / Min":L"Custom",375,setupY,115,setupH,16,whiteInk,false);
+    const auto profile=std::wstring(L"Live \u00b7 ")+std::to_wstring(liveAuditionDelayMs)+L" ms";
+    label(g,profile.c_str(),537,setupY,164,setupH,16,whiteInk,false);
     auto tuning=std::to_wstring(int(std::lround(c.get(ParameterId::Reference))))+L" Hz";
-    label(g,tuning.c_str(),737,88,101,28,13,whiteInk,false);
-    label(g,c.get(ParameterId::ExactMidi)?L"Advanced \u00b7 Exact":L"Advanced",890,88,140,28,13,whiteInk,false);
+    label(g,tuning.c_str(),737,setupY,101,setupH,16,whiteInk,false);
+    label(g,c.get(ParameterId::ExactMidi)?L"Advanced \u00b7 Exact":L"Advanced",890,setupY,140,setupH,16,whiteInk,false);
     ring(g,speedTicks,normalize(ParameterId::Speed,c.get(ParameterId::Speed)));
     ring(g,amountTicks,normalize(ParameterId::Amount,c.get(ParameterId::Amount)));
     const double displayedSpeed=c.get(ParameterId::Speed)==0?-c.get(ParameterId::HardLead):c.get(ParameterId::Speed);
@@ -164,7 +164,7 @@ void Surface::paintStatic(Graphics& g,const EditorState& s,KeyPanel kp)const{
     const int detected=shownNote(s);
     const wchar_t* st[]={L"Off",L"Short",L"Mid",L"Long"};
     const int selected=int(c.get(ParameterId::Stabilizer));
-    for(int i=0;i<4;++i){if(i==selected)roundFill(g,{24+70*i,506,70,26},Color(255,102,79,139),13);label(g,st[i],24+70*i,504,70,30,12,i==selected?whiteInk:muted);}
+    for(int i=0;i<4;++i){if(i==selected)roundFill(g,{24+70*i,stabilizer.y+2,70,stabilizer.h-4},Color(255,102,79,139),13);label(g,st[i],24+70*i,stabilizer.y,70,stabilizer.h,16,i==selected?whiteInk:muted);}
     for(int i=0;i<7;++i){
         const auto r=whiteKey(i);int n=whiteNotes[i],sprite=(mask&(1<<n))?0:124;
         if(detected>=0&&detected%12==n)sprite=248;
@@ -180,7 +180,7 @@ void Surface::paintStatic(Graphics& g,const EditorState& s,KeyPanel kp)const{
         label(g,notes[n],float(r.x),585,float(r.w),36,12,lit?Color(255,15,52,55):whiteInk);
     }
     // The keyboard is the manual note editor, not the live guide readout.
-    label(g,src>=2?L"Manual scale":L"Scale",22,539,190,24,12,muted,false);
+    label(g,src>=2?L"Manual scale":L"Scale",22,539,190,24,15,muted,false);
     std::wstring value;
     const wchar_t* detail=L"";
     switch(kp.mode){
@@ -197,7 +197,7 @@ void Surface::paintStatic(Graphics& g,const EditorState& s,KeyPanel kp)const{
             else{value=kp.mode==KeyPanelMode::Music?L"MUSIC NOTES":L"CUSTOM";detail=kp.mode==KeyPanelMode::Music?L"From music":L"Selected notes";}
         }break;
     }
-    label(g,L"KEY / SCALE",906,574,152,24,10,muted);
+    label(g,L"KEY / SCALE",906,574,152,24,14,muted);
     const float panelScale=std::min(value.size()>8?20.f/65.f:.68f,132.f/(36.f*float(value.size()-1)+52.f));
     dotoText(g,a,value,982,624,panelScale);
     label(g,detail,908,644,148,24,12,muted);

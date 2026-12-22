@@ -310,7 +310,7 @@ private:
     void paintWorkflow(Gdiplus::Graphics& g){
         using namespace Gdiplus;
         const auto& w=workflow();
-        Font font(L"Segoe UI",12,FontStyleRegular,UnitPixel);
+        Font font(L"Segoe UI",16,FontStyleRegular,UnitPixel);
         StringFormat fmt;fmt.SetAlignment(StringAlignmentCenter);fmt.SetLineAlignment(StringAlignmentCenter);
         const auto button=[&](antivals::ui::Rect r,const wchar_t* text,bool selected,bool enabled){
             SolidBrush bg(selected?Color(255,76,58,105):Color(255,36,33,44));
@@ -366,14 +366,14 @@ private:
             popup_.push_back({L"Browse user presets...",-1});
         }
         popupRows_=type==1?13:int(popup_.size());
-        const int w=type==1?304:type==3?256:std::max(200,anchor.w);
-        popupRect_={std::min(anchor.x,width-w-10),anchor.y+anchor.h+4,w,8+24*popupRows_};
+        const int w=type==1?340:type==3?330:type==4?300:std::max(250,anchor.w);
+        popupRect_={std::min(anchor.x,width-w-10),anchor.y+anchor.h+4,w,8+popupRowH*popupRows_};
         SetFocus(hwnd_);InvalidateRect(hwnd_,nullptr,FALSE);
     }
     int menuHit(double x,double y)const{
         if(popupKind_<0||!popupRect_.contains(x,y)||y<popupRect_.y+4)return -1;
         const int col=popupKind_==1&&x>=popupRect_.x+popupRect_.w/2?1:0;
-        const int row=int(y-popupRect_.y-4)/24,index=row+col*popupRows_;
+        const int row=int(y-popupRect_.y-4)/popupRowH,index=row+col*popupRows_;
         return row<popupRows_&&index<int(popup_.size())?index:-1;
     }
     bool selected(int i)const{
@@ -409,13 +409,13 @@ private:
         using namespace Gdiplus;
         const auto r=popupRect_;SolidBrush shadow(Color(115,0,0,0)),bg(Color(255,35,31,44)),active(Color(255,82,65,111)),hover(Color(255,57,49,74)),ink(Color(255,232,226,241)),muted(Color(255,178,164,205));Pen edge(Color(255,102,87,126),1);
         g.FillRectangle(&shadow,r.x+4,r.y+5,r.w,r.h);g.FillRectangle(&bg,r.x,r.y,r.w,r.h);g.DrawRectangle(&edge,r.x,r.y,r.w,r.h);
-        Font font(L"Segoe UI",13,FontStyleRegular,UnitPixel);StringFormat fmt;fmt.SetLineAlignment(StringAlignmentCenter);fmt.SetFormatFlags(StringFormatFlagsNoWrap);fmt.SetTrimming(StringTrimmingEllipsisCharacter);
+        Font font(L"Segoe UI",17,FontStyleRegular,UnitPixel);StringFormat fmt;fmt.SetLineAlignment(StringAlignmentCenter);fmt.SetFormatFlags(StringFormatFlagsNoWrap);fmt.SetTrimming(StringTrimmingEllipsisCharacter);
         const int w=popupKind_==1?r.w/2:r.w;
         for(int i=0;i<int(popup_.size());++i){
-            const int x=r.x+(i/popupRows_)*w,y=r.y+4+(i%popupRows_)*24;
-            const bool sel=selected(i);if(sel||i==popupHover_)g.FillRectangle(sel?&active:&hover,x+4,y,w-8,24);
-            g.DrawString(popup_[i].title.c_str(),-1,&font,RectF(float(x+12),float(y),float(w-30),24),&fmt,&ink);
-            if(sel)g.DrawString(L"\u2713",-1,&font,RectF(float(x+w-23),float(y),18,24),&fmt,&muted);
+            const int x=r.x+(i/popupRows_)*w,y=r.y+4+(i%popupRows_)*popupRowH;
+            const bool sel=selected(i);if(sel||i==popupHover_)g.FillRectangle(sel?&active:&hover,x+4,y,w-8,popupRowH);
+            g.DrawString(popup_[i].title.c_str(),-1,&font,RectF(float(x+12),float(y),float(w-30),float(popupRowH)),&fmt,&ink);
+            if(sel)g.DrawString(L"\u2713",-1,&font,RectF(float(x+w-23),float(y),18,float(popupRowH)),&fmt,&muted);
         }
     }
     void click(int x,int y){

@@ -111,7 +111,7 @@ inline double denormalize(ParameterId id,double n)noexcept{
     const auto& p=parameterSchema[static_cast<unsigned>(id)-1];const auto v=p.min+std::clamp(n,0.,1.)*(p.max-p.min);
     return p.discrete?std::round(v):v;
 }
-inline constexpr Rect stabilizer{22,504,284,30},resetMask{1018,540,45,24};
+inline constexpr Rect stabilizer{22,501,284,36},resetMask{1005,538,58,32};
 inline ParameterId dialAt(double x,double y)noexcept{
     for(auto pair:{std::pair{speed,ParameterId::Speed},std::pair{amount,ParameterId::Amount}}){
         const auto r=pair.first;const auto dx=x-r.x-r.w*.5,dy=y-r.y-r.h*.5;
@@ -130,7 +130,7 @@ inline FeedbackTarget feedbackAt(double x,double y,bool hostCaption)noexcept{
     for(auto r:{source,preset,key,scale,reference,advanced,undoButton,redoButton,aButton,copyButton,bButton,openPresetButton,savePresetButton,resetMask})
         if(r.contains(x,y))return {r,FeedbackKind::Button};
     if(!hostCaption&&bypass.contains(x,y))return {bypass,FeedbackKind::Button};
-    if(stabilizer.contains(x,y))return {{24+70*std::clamp(int((x-24)/70),0,3),504,70,30},FeedbackKind::Button};
+    if(stabilizer.contains(x,y))return {{24+70*std::clamp(int((x-24)/70),0,3),stabilizer.y,70,stabilizer.h},FeedbackKind::Button};
     for(int i=0;i<5;++i)if(blackKey(i).contains(x,y))return {blackKey(i),FeedbackKind::BlackKey};
     for(int i=0;i<7;++i)if(whiteKey(i).contains(x,y))return {whiteKey(i),FeedbackKind::WhiteKey};
     // LCD, read-only voice/mode and informational key readout are not buttons.

@@ -1,0 +1,47 @@
+name: AntiVals compact controls native raster
+on:
+  push:
+    branches: ['qualification/arsonmix-readable-controls']
+permissions:
+  contents: read
+jobs:
+  control-geometry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build --parallel 2 --target editor_vm_lab
+      - run: ctest --test-dir build --output-on-failure -R editor_vm
+  native-raster:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Generate approved SVG atlas with readable controls
+        shell: pwsh
+        run: |
+          npm install --prefix build-assets --no-save --ignore-scripts --no-audit --no-fund @resvg/resvg-js@2.6.2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tools/build_ui_assets.py assets/ui/AntiVals-ui.svg native-assets
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node tools/rasterize_ui.cjs native-assets build-assets
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Compile actual GDI renderer and native input surface
+        run: cmake -S tools/compact_ui_qualification -B build-ui -A x64 "-DANTIVALS_UI_DIR=${{ github.workspace }}/native-assets"
+      - run: cmake --build build-ui --config Release --parallel 2 --target compact_ui
+      - name: Render actual native compact frames
+        shell: pwsh
+        run: |
+          & build-ui/Release/compact_ui.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: compact-ui-raster-${{ github.sha }}
+          path: ui-*-compact.png
+          if-no-files-found: error
+          retention-days: 7
