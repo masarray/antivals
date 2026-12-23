@@ -27,10 +27,32 @@ int main(){
     for(int i=0;i<8;++i)check(tracker.update({p(440),p(220)},h).voiced,"bounded alternate support");
     check(!tracker.update({p(440),p(220)},h).voiced,"persistent conflict expires");
     check(!tracker.update({p(440),p(220)},h).voiced,"no indefinite subharmonic lock");
+    // Moderate joint periodicity has corrective authority only when the
+    // measured hypothesis stays within the established causal trajectory.
+    tracker.reset();check(tracker.update(both(220),none).voiced,"weak continuation starts from consensus");
+    PitchHypotheses closeWeak;closeWeak.add(p(221,.83));closeWeak.add(p(440,.99));
+    check(std::abs(tracker.update({},closeWeak).hz-221)<1e-9,"joint measured weak continuation avoids false gap");
+    PitchHypotheses farWeak;farWeak.add(p(255,.83));
+    check(!tracker.update({},farWeak).voiced,"weak distant hypothesis cannot invent tone");
+    tracker.reset();check(!tracker.update({},closeWeak).voiced,"weak evidence cannot seed a new note");
     Config c;c.set(ParameterId::Amount,100);c.set(ParameterId::Speed,45);c.set(ParameterId::Sustain,0);
     NoteIntent n;n.prepare(48000);MidiTargets midi;std::uint64_t frame=0;
     auto step=[&](double m){return n.update(p(midiToHz(m)),++frame*240,c,midi);};
     for(int i=0;i<100;++i)step(69.2);
+    // A short consonant can split detector consensus inside a continuous
+    // cengkok. The gap itself is always dry, but short musical memory
+    // prevents a restart on the adjacent chromatic note at the extremum.
+    n.reset();frame=0;
+    for(int i=0;i<80;++i)step(57.2);
+    for(int i=0;i<5;++i){const auto gap=n.update({},++frame*240,c,midi);check(!gap.voiced&&!gap.target.target.valid&&gap.ratio==1,"25ms unvoiced gap stays dry");}
+    check(step(57.69).target.target.note==57,"resume ornament keeps prior note after brief evidence gap");
+    for(int i=0;i<30;++i)step(57.06);
+    check(step(57.06).target.target.note==57,"return to real center");
+    for(int i=0;i<5;++i)n.update({},++frame*240,c,midi);
+    check(step(58.02).target.target.note==58,"new semitone landing after gap is admitted directly");
+    for(int i=0;i<10;++i)n.update({},++frame*240,c,midi);
+    check(step(58.69).target.target.note==59,"long gap clears previous melodic authority");
+    n.reset();frame=0;for(int i=0;i<100;++i)step(69.2);
     const double initial=step(69.2).correctionCents;
     int protectedFrames=0;double maxOldPull=0;
     for(int i=1;i<=40;++i){

@@ -38,9 +38,10 @@ public:
         for(std::size_t i=0;i<std::min(hypotheses.count,hypotheses.values.size());++i){
             const auto p=hypotheses.values[i];
             if(!p.voiced||!std::isfinite(p.hz)||p.hz<69.7||p.hz>1003||
-               !std::isfinite(p.periodicity)||p.periodicity<.88||p.periodicity>1)continue;
+               !std::isfinite(p.periodicity)||p.periodicity<.82||p.periodicity>1)continue;
             const double distance=std::abs(cents(p.hz,predicted));
-            if(distance>60||std::abs(cents(p.hz,last_.hz))>95)continue;
+            const bool strong=p.periodicity>=.88;
+            if(distance>(strong?60:45)||std::abs(cents(p.hz,last_.hz))>(strong?95:70))continue;
             const double score=p.periodicity-.0025*distance;
             if(score>bestScore){best=p;bestScore=score;}
         }

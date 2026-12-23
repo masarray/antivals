@@ -44,8 +44,15 @@ public:
             gap_+=dt;gesture_.reset();gestureAge_=0;
             // Keep only musical memory for a brief ambiguous observation.
             // Returning unvoiced immediately never invents pitch or wet audio.
-            if(!persistent||gap_>.015000001){active_=false;age_=command_=0;clearIdentity();}
+            if(!persistent||gap_>.045000001){active_=false;age_=command_=0;clearIdentity();}
             CorrectionIntent dry{};dry.gesture=active_?PitchGesture::Uncertain:PitchGesture::Unvoiced;return dry;
+        }
+        // A short consonant or ambiguous frame cannot create wet audio,
+        // but it need not erase the singer's last note. A newly measured
+        // landing farther than 80 cents is a real new candidate, not a
+        // reason to drag it toward the prior phrase.
+        if(persistent&&gap_>.015000001&&active_&&(heldNote_<0||std::abs(m-heldNote_)>.80)){
+            active_=false;age_=command_=0;clearIdentity();
         }
         gap_=0;
         const auto gesture=gesture_.update(m,dt);
@@ -77,7 +84,7 @@ public:
             std::clamp((m-previous)*lead*.001/dt,-.20,.20):0;
         const bool stabilizedHard=lead>0&&cfg.get(ParameterId::Stabilizer)>0;
         auto target=chooseTarget(cfg,mode==ExpressionMode::Hard&&!stabilizedHard?m+prediction:center_,midi,guide,epoch,endSample,ttl);
-        bool protectTransition=false,identityChanged=false;
+        bool protectTransition=false,identityChanged=false,landingCandidate=false;
         double periodicCenter=0;
         // Two coherent opposing half cycles are measured evidence for a
         // new sung center, not merely the previous gesture label.
@@ -121,6 +128,14 @@ public:
                     std::abs(center_-heldNote_)-std::abs(center_-challenger_)>.30;
                 const bool landing=gesture!=PitchGesture::Vibrato&&gesture_.flatTime()>=.025&&
                     challengeAge_>=.025&&std::abs(m-challenger_)<.35;
+                // A stationary new tone is stronger evidence than a slowly
+                // lagging EMA. Do not pull it back toward the obsolete note
+                // while the identity dwell is still completing. Unlike an
+                // instantaneous nearest-note switch this requires measured
+                // low-velocity agreement and excludes periodic gestures.
+                landingCandidate=gesture==PitchGesture::Held&&gesture_.flatTime()>=.010&&
+                    challengeAge_>=.015&&challengeMax_-challengeMin_<=.18&&
+                    std::abs(m-challenger_)<.25;
                 if((leap&&challengeAge_>=leapDwell[level]&&gesture_.flatTime()>=.015&&challengeMax_-challengeMin_<=.35)||settled||sustained||landing){
                     identityChanged=true;heldNote_=challenger_;challenger_=-1;challengeAge_=0;
                     center_=m;age_=0;
@@ -199,9 +214,9 @@ public:
             staleCenter=nearest.target.valid&&nearest.target.note!=target.target.note&&
                 std::abs(correctionCenter-target.target.note)-std::abs(correctionCenter-nearest.target.note)>.30;
         }
-        if(staleCenter)desired=0;
+        if(staleCenter||(landingCandidate&&!identityChanged))desired=0;
         else if(protectTransition)desired=gestureAge_<=.120?command_:0;
-        const double speed=protectTransition||staleCenter?std::max(.060,effective/1000):effective/1000;
+        const double speed=protectTransition||staleCenter||(landingCandidate&&!identityChanged)?std::max(.060,effective/1000):effective/1000;
         command_+=(desired-command_)*(speed==0?1:-std::expm1(-dt/speed));
         return {m,center_,100*(m-center_),command_,std::exp2(command_/1200),target,true,speed*1000,gesture};
     }

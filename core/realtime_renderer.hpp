@@ -54,15 +54,15 @@ public:
     }
     // Both stereo channels receive exactly the same phase guide. Never use
     // independent per-channel similarity decisions for linked stereo.
-    float pushLinked(float input,float guide,double hz,double ratio,bool voiced,bool forceDry=false) noexcept {
-        return pushFrame<false>(input,0,guide,hz,ratio,voiced,forceDry).first;
+    float pushLinked(float input,float guide,double hz,double ratio,bool voiced,bool forceDry=false,bool targetAvailable=true) noexcept {
+        return pushFrame<false>(input,0,guide,hz,ratio,voiced,forceDry,targetAvailable).first;
     }
-    std::pair<float,float> pushStereo(float input,float right,float guide,double hz,double ratio,bool voiced,bool forceDry=false) noexcept {
-        return pushFrame<true>(input,right,guide,hz,ratio,voiced,forceDry);
+    std::pair<float,float> pushStereo(float input,float right,float guide,double hz,double ratio,bool voiced,bool forceDry=false,bool targetAvailable=true) noexcept {
+        return pushFrame<true>(input,right,guide,hz,ratio,voiced,forceDry,targetAvailable);
     }
 private:
     template<bool Stereo>
-    std::pair<float,float> pushFrame(float input,float other,float guide,double hz,double ratio,bool voiced,bool forceDry) noexcept {
+    std::pair<float,float> pushFrame(float input,float other,float guide,double hz,double ratio,bool voiced,bool forceDry,bool targetAvailable) noexcept {
         if(!std::isfinite(input)||std::abs(input)>1e6f){input=0;++faults_;voiced=false;}
         if constexpr(Stereo)if(!std::isfinite(other)||std::abs(other)>1e6f){other=0;++faults_;voiced=false;}
         if(!ready_)return {input,other};
@@ -103,7 +103,9 @@ private:
         // Near-unity hysteresis acts on correction demand, not PCM level.
         // Never sustain a partial dry/wet blend: different phases can
         // cancel over a long held note even when the pitch shift is tiny.
-        if(!voiced||forceDry)wetRequested_=false;
+        // Musical authority can disappear while the same acoustic tone remains.
+        // Retain measured epoch history but schedule a dry control sample.
+        if(!voiced||forceDry||!targetAvailable)wetRequested_=false;
         else if(!causalHistory_)wetRequested_=std::abs(ratio-1)>1e-5;
         else {
             const double delta=std::abs(smoothRatio_-1);
