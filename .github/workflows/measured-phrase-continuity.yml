@@ -1,0 +1,18 @@
+name: Measured phrase continuity
+on:
+  push:
+    branches: [qualification/arsonmix-measured-phrase-continuity]
+permissions:
+  contents: read
+jobs:
+  core:
+    name: Exact core continuity and pitch regressions
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build --parallel 2 --target streaming_lab musical_renderer_lab musical_intelligence_lab realtime_renderer_lab acoustic_integrity_lab music_reference_lab
+      - run: ctest --test-dir build --timeout 60 --output-on-failure -R 'streaming_lab|musical_renderer_lab|musical_intelligence_lab|realtime_renderer_lab|acoustic_integrity_lab|music_reference_lab'
