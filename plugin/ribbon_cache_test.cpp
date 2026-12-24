@@ -11,6 +11,9 @@ int main(){
             bool rebuilt=false;
             const auto& points=cache.resolve(motion,age,&rebuilt);
             rebuilds+=rebuilt;
+            const auto& coarse=cache.resolveCoarse(motion,age);
+            for(unsigned i=0;i<coarse.size();++i)
+                if(coarse[i].x!=points[i*2].x||coarse[i].y!=points[i*2].y)return -1;
             RingGeometry reference(motion.at(age));
             for(int i=0;i<=ribbonSegments;++i){
                 const auto expected=reference.point(i);
@@ -29,5 +32,5 @@ int main(){
     if(frame()!=2)return 3;
     motion={}; // resets must not reuse stale previous geometry
     if(frame()!=int(trailCount))return 4;
-    std::cout<<"RIBBON_CACHE_PASS 240 rolling poses, exact geometry, 1 rebuild per frame\n";
+    std::cout<<"RIBBON_CACHE_PASS 240 rolling poses, exact geometry, 1 rebuild per frame, exact cached coarse tail\n";
 }

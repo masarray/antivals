@@ -71,7 +71,7 @@ void activeKeyLamp(Graphics& g,const antivals::ui::Rect& r,bool black){
     SolidBrush highlight(Color(255,230,255,251));g.FillRectangle(&highlight,face.X+3,face.GetBottom()-4,face.Width-6,2.5f);
 }
 }
-Surface::~Surface(){staticLayer_.reset();for(auto& strip:historyStrips_)strip.reset();atlas_.reset();if(stream_)stream_->Release();if(token_)GdiplusShutdown(token_);}
+Surface::~Surface(){staticLayer_.reset();for(auto& strip:historyStrips_)strip.reset();for(auto& ink:ribbonInk_){ink.pen.reset();ink.brush.reset();}atlas_.reset();if(stream_)stream_->Release();if(token_)GdiplusShutdown(token_);}
 bool Surface::open()noexcept{
     if(atlas_)return true;if(token_)return false;
     GdiplusStartupInput input;if(GdiplusStartup(&token_,&input,nullptr)!=Ok){token_=0;return false;}
@@ -202,6 +202,25 @@ void Surface::paintStatic(Graphics& g,const EditorState& s,KeyPanel kp)const{
     dotoText(g,a,value,982,624,panelScale);
     label(g,detail,908,644,148,24,12,muted);
 }
+Gdiplus::Pen* Surface::ribbonPen(float alpha,unsigned age)const{
+    const auto bucket=unsigned(std::clamp(std::lround(alpha*(inkBuckets-1)),0l,long(inkBuckets-1)));
+    auto& ink=ribbonInk_[ringInkClass(age)*inkBuckets+bucket];
+    if(ink.pen)return ink.pen.get();
+    const auto opacity=BYTE(std::lround(float(bucket)*255.f/(inkBuckets-1)));
+    try{
+        Color colors[5];REAL positions[5];
+        for(unsigned k=0;k<4;++k){const auto& stop=masterRibbonStops[k];colors[k]=Color(opacity,BYTE(stop.r),BYTE(stop.g),BYTE(stop.b));positions[k]=stop.position/1.1f;}
+        colors[4]=colors[3];positions[4]=1.f;
+        auto gradient=std::make_unique<LinearGradientBrush>(PointF(0.f,0.f),PointF(1.1f,.88f),colors[0],colors[4]);
+        if(gradient->GetLastStatus()!=Ok||gradient->SetInterpolationColors(colors,positions,5)!=Ok)return nullptr;
+        Matrix transform(288.f*ringAspect,0.f,0.f,288.f,ringX-144.f*ringAspect,ringY-144.f);
+        if(gradient->SetTransform(&transform)!=Ok)return nullptr;
+        auto pen=std::make_unique<Pen>(gradient.get(),ringStroke(age));
+        if(pen->GetLastStatus()!=Ok)return nullptr;
+        ink.brush=std::move(gradient);ink.pen=std::move(pen);
+        return ink.pen.get();
+    }catch(...){return nullptr;} // safe solid-line fallback for resource pressure
+}
 void Surface::paint(Graphics& g,const EditorState& s)const{
     if(!atlas_)return;
     Matrix transform;g.GetTransform(&transform);REAL m[6]{};transform.GetElements(m);
@@ -237,21 +256,22 @@ void Surface::paint(Graphics& g,const EditorState& s)const{
         const auto& pose=s.ribbonMotion.at(unsigned(age));
         const float alpha=ringOpacity(pose,unsigned(age));
         if(alpha<.018f)continue;
-        const auto& points=ribbonPoints_.resolve(s.ribbonMotion,unsigned(age));
-        const auto opacity=BYTE(std::clamp(std::lround(255.f*alpha),0l,255l));
-        Color colors[5];REAL positions[5];
-        for(unsigned k=0;k<4;++k){const auto& stop=masterRibbonStops[k];colors[k]=Color(opacity,BYTE(stop.r),BYTE(stop.g),BYTE(stop.b));positions[k]=stop.position/1.1f;}
-        colors[4]=colors[3];positions[4]=1.f;
-        LinearGradientBrush gradient(PointF(0.f,0.f),PointF(1.1f,.88f),colors[0],colors[4]);
-        gradient.SetInterpolationColors(colors,positions,5);
-        Matrix transform(288.f*ringAspect,0.f,0.f,288.f,ringX-144.f*ringAspect,ringY-144.f);
-        gradient.SetTransform(&transform);
-        if(age==0){
-            Pen halo(Color(BYTE(29+46*pose.activity),94,123,255),15.f);g.DrawLines(&halo,points.data(),int(points.size()));
-            Pen glow(Color(BYTE(62+78*pose.activity),142,168,255),7.5f);g.DrawLines(&glow,points.data(),int(points.size()));
-            Pen inner(Color(BYTE(90+75*pose.activity),207,222,255),4.5f);g.DrawLines(&inner,points.data(),int(points.size()));
-        }
-        Pen line(&gradient,ringStroke(unsigned(age)));g.DrawLines(&line,points.data(),int(points.size()));
+        const auto draw=[&](const auto& points){
+            if(age==0){
+                Pen halo(Color(BYTE(29+46*pose.activity),94,123,255),15.f);g.DrawLines(&halo,points.data(),int(points.size()));
+                Pen glow(Color(BYTE(62+78*pose.activity),142,168,255),7.5f);g.DrawLines(&glow,points.data(),int(points.size()));
+                Pen inner(Color(BYTE(90+75*pose.activity),207,222,255),4.5f);g.DrawLines(&inner,points.data(),int(points.size()));
+            }
+            if(auto* line=ribbonPen(alpha,unsigned(age)))g.DrawLines(line,points.data(),int(points.size()));
+            else{
+                Pen fallback(Color(BYTE(std::clamp(std::lround(255.f*alpha),0l,255l)),142,168,255),ringStroke(unsigned(age)));
+                g.DrawLines(&fallback,points.data(),int(points.size()));
+            }
+        };
+        // Full-quality master + nearby trails, exact cached every-other
+        // vertex for the thin distant filaments. No new trigonometry or blur.
+        if(unsigned(age)<fullResolutionTrailCount)draw(ribbonPoints_.resolve(s.ribbonMotion,unsigned(age)));
+        else draw(ribbonPoints_.resolveCoarse(s.ribbonMotion,unsigned(age)));
     }
     if(noteDetected>=0){
         const auto note=std::wstring(notes[noteDetected%12])+std::to_wstring(noteDetected/12-1);

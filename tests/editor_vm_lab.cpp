@@ -76,10 +76,16 @@ int main(){
     motion.advance(bOrb,-80,.9f,trailStep);check(motion.at(1)==first&&motion.at(0)!=first);
     for(int i=0;i<120;++i){motion.advance(bOrb,-80,.9f,trailStep);activeRange=std::max(activeRange,range(motion.at(0)));}
     check(activeRange>idleRange*2.5);
-    for(unsigned age=0;age<trailCount;++age)check(motion.at(age).activity>0);
+    unsigned activeTrails=0;
+    for(unsigned age=0;age<trailCount;++age){check(motion.at(age).activity>0);activeTrails+=ringOpacity(motion.at(age),age)>=.018f;}
+    check(activeTrails>=34);
     for(unsigned i=0;i<trailCount+2;++i)motion.advance(idle,0,0,trailStep);
     for(unsigned i=0;i<trailCount;++i)check(motion.at(i).activity==0);
     check(ringOpacity(motion.at(0),0)>.5f&&ringOpacity(motion.at(6),6)>.1f);
+    unsigned idleTrails=0;
+    for(unsigned age=0;age<trailCount;++age)idleTrails+=ringOpacity(motion.at(age),age)>=.018f;
+    check(idleTrails>=10&&trailSegmentBudget<=25*ribbonSegments);
+    std::cout<<"Orb filaments idle="<<idleTrails<<", active="<<activeTrails<<", max submitted segments="<<trailSegmentBudget<<'\\n';
     std::cout<<"Circular trail: idle radial span="<<idleRange<<", active radial span="<<activeRange<<" px; delayed pose identity and closure PASS\n";
     EnergyHistory history;
     history.append(bOrb);
