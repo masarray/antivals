@@ -275,6 +275,114 @@ int main(){
     const auto withoutE=std::uint16_t(cMajor&~(1u<<4));
     check(musicStep(76.2,withoutE).target.target.note!=76,"removed pitch loses authority");
     check(musicStep(76.2,1u<<0,8).target.target.note%12==0,"new source epoch changes authority");
+    // Continuous measured singer, uncertain music guide: removing a
+    // borrowed G# for 150ms must not yank the same sung tone toward A.
+    // This uses exact frame cadence and the Natural Vocal 45ms/85%/Mid
+    // settings; absent guide never acquires manual or stale wet authority.
+    {
+        Config g;g.set(ParameterId::Source,2);g.set(ParameterId::Speed,45);
+        g.set(ParameterId::Amount,85);g.set(ParameterId::Sustain,40);
+        g.set(ParameterId::Stabilizer,2);
+        NoteIntent guideIntent;check(guideIntent.prepare(48000),"music phrase intent prepare");
+        const auto borrowed=std::uint16_t(cMajor|(1u<<8));
+        std::uint64_t frame=0;
+        auto step=[&](double m,std::uint16_t mask,std::uint64_t epoch=7,bool stale=false){
+            const auto stamp=++frame*240;
+            return guideIntent.update(p(midiToHz(m)),stamp,g,midi,{stale?epoch+1:epoch,stamp,mask,.95},epoch,48000,
+                g.get(ParameterId::Speed)==0?ExpressionMode::Hard:ExpressionMode::Natural);
+        };
+        auto held=[&](std::uint16_t mask,std::uint64_t epoch=7){
+            const double m=68.15+.18*std::sin(2*std::numbers::pi*5*(frame+1)*.005);
+            return step(m,mask,epoch);
+        };
+        auto acquire=[&](){
+            CorrectionIntent o{};
+            for(int i=0;i<200;++i)o=held(borrowed);
+            check(o.target.target.valid&&o.target.target.note==68&&
+                std::abs(o.correctionCents+12.75)<8,"borrowed note on measured singing");
+        };
+        acquire();
+        for(int k=0;k<3;++k){
+            for(int i=0;i<30;++i){
+                const auto o=held(cMajor);
+                check(o.voiced&&!o.target.target.valid&&o.target.source==EffectiveSource::Dry&&
+                    std::abs(o.correctionCents)<25,"withdrawn note releases authority without neighboring note pull");
+            }
+            const auto reentry=held(borrowed);
+            check(reentry.target.target.valid&&reentry.target.target.note==68&&
+                std::abs(reentry.correctionCents)<25,"same note reacquired without identity dwell");
+            for(int i=0;i<170;++i)held(borrowed);
+        }
+        for(int i=0;i<36;++i)check(!held(cMajor).target.target.valid,"bounded 180ms contraction releases wet authority");
+        const auto changed=held(cMajor);
+        check(changed.target.target.valid&&changed.target.target.note!=68,"sustained new context admitted after bounded grace");
+        guideIntent.reset();frame=0;acquire();
+        check(!held(0).target.target.valid,"music guide absence is dry");
+        check(held(borrowed).target.target.note==68,"short absent guide retains measured phrase");
+        check(!held(cMajor).target.target.valid,"before actual singer landing");
+        check(step(69.2,cMajor).target.target.valid,"actual new sung pitch exits grace");
+        guideIntent.reset();frame=0;acquire();
+        check(!step(68.15,borrowed,8,true).target.target.valid,"stale new-epoch observation rejected");
+        check(step(68.15,cMajor,8).target.target.valid&&step(68.15,cMajor,8).target.target.note!=68,
+            "new source epoch cannot retain old identity");
+        guideIntent.reset();frame=0;acquire();
+        check(!held(cMajor).target.target.valid,"before user source override");
+        g.set(ParameterId::Source,0);g.set(ParameterId::ManualMask,1u<<9);
+        check(step(68.15,cMajor).target.source==EffectiveSource::Manual,"explicit manual authority takes effect immediately");
+        g.set(ParameterId::Source,2);g.set(ParameterId::Speed,0);
+        auto hard=step(68.15,cMajor);
+        check(hard.target.target.valid&&hard.target.target.note!=68,"hard correction is not subject to natural grace");
+        g.set(ParameterId::Speed,45);g.set(ParameterId::Bypass,1);
+        check(!held(borrowed).target.target.valid,"bypass cannot invent target");
+    }
+    // Exercise the actual detector/controller/renderer with the same
+    // continuous technical reference signal and guide contraction pattern.
+    // Check the no-music path against the exact fixed-delay input, not
+    // just a displayed source. No correction is fabricated before music.
+    for(int rate:{44100,48000,96000}){
+        EngineCore voice;check(voice.prepare(rate),"music phrase engine prepare");
+        voice.set(ParameterId::Source,2);voice.set(ParameterId::Stabilizer,2);
+        const auto borrowed=std::uint16_t(cMajor|(1u<<8));
+        const auto delay=voice.latency();
+        std::array<float,768> history{};
+        unsigned drySamples=0,withdrawn=0,reacquired=0,changed=0,voiced=0;
+        double phase=0;
+        constexpr std::uint64_t epoch=7;
+        for(int i=0;i<3*rate;++i){
+            const double t=double(i)/rate;
+            const auto mask=std::uint16_t(t<.25||t>=2.5?0:
+                (t>=1.&&t<1.15)||t>=2.?cMajor:borrowed);
+            // The native host refreshes the guide on each accepted PCM
+            // observation. Explicit zero mask is a valid abstention.
+            if(i%64==0)voice.setMusic({epoch,static_cast<std::uint64_t>(i),mask,mask?.8:0.},epoch);
+            const double m=68.15+.18*std::sin(2*std::numbers::pi*5*t);
+            phase+=2*std::numbers::pi*midiToHz(m)/rate;
+            const float x=static_cast<float>(.42*std::sin(phase)+.18*std::sin(2*phase+.2)+.07*std::sin(3*phase-.1));
+            const auto pos=static_cast<unsigned>(i)%delay;
+            const float expected=history[pos];history[pos]=x;
+            const float y=voice.push(x);const auto& o=voice.latest();
+            check(std::isfinite(y),"guide transition finite PCM");
+            if(t<.24&&i>=static_cast<int>(delay)){
+                check(y==expected&&o.source==EffectiveSource::Dry,"no music exact delayed dry");
+                ++drySamples;
+            }
+            if(o.voiced)++voiced;
+            if(t>1.025&&t<1.145&&o.voiced){
+                check(o.targetNote<0&&std::abs(o.commandCents)<25,"transient contraction does not pull to neighboring note");
+                ++withdrawn;
+            }
+            if(t>1.18&&t<1.30&&o.voiced){
+                check(o.targetNote==68&&std::abs(o.commandCents)<25,"same-note reacquisition on actual PCM");
+                ++reacquired;
+            }
+            if(t>2.22&&t<2.45&&o.voiced&&o.targetNote>=0&&o.targetNote!=68)++changed;
+        }
+        std::cout<<"music_guide_phrase_rate="<<rate<<" delayed_dry="<<drySamples<<" withdrawn="<<withdrawn
+                 <<" reacquired="<<reacquired<<" changed="<<changed<<" faults="<<voice.latest().rendererFaults<<'\n';
+        check(drySamples>rate*.20&&withdrawn>rate*.10&&reacquired>rate*.10&&changed>rate*.20&&
+            voiced>rate*2.8&&voice.latest().rendererFaults==0&&delay==static_cast<unsigned>(std::ceil(rate*.008)),
+            "actual natural FollowMusic PCM continuity, bounded guide authority and unchanged latency");
+    }
     c.set(ParameterId::Source,0);
     // Actual streaming candidates from PCM, including gain and harmonic
     // changes, followed by a true octave change and an unvoiced tail.

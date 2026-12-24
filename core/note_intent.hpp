@@ -84,6 +84,30 @@ public:
             std::clamp((m-previous)*lead*.001/dt,-.20,.20):0;
         const bool stabilizedHard=lead>0&&cfg.get(ParameterId::Stabilizer)>0;
         auto target=chooseTarget(cfg,mode==ExpressionMode::Hard&&!stabilizedHard?m+prediction:center_,midi,guide,epoch,endSample,ttl);
+        // Music authority and a measured vocal phrase are independent.
+        // A transiently withdrawn borrowed note is not evidence that a
+        // singer changed note. Release the correction (no stale wet
+        // authority), but keep phrase identity for bounded reacquisition.
+        const bool sameMusicPhrase=persistent&&
+            static_cast<SourceMode>(static_cast<int>(cfg.get(ParameterId::Source)))==SourceMode::FollowMusic&&
+            cfg.get(ParameterId::Bypass)==0&&cfg.get(ParameterId::Amount)>0&&
+            heldSource_==EffectiveSource::Music&&heldNote_>=0&&heldEpoch_==epoch&&epoch!=0&&
+            std::abs(m-heldNote_)<=.65&&std::abs(center_-heldNote_)<=.55;
+        // A contraction removes borrowed tones; a different scale that
+        // adds new tones, a different epoch, or actual new sung tone takes
+        // the normal immediate context path.
+        const bool guideWithdrawn=sameMusicPhrase&&(!target.target.valid||
+            (target.source==EffectiveSource::Music&&!(guide.mask&(1u<<(heldNote_%12)))&&
+             (guide.mask&heldMask_)==guide.mask));
+        if(guideWithdrawn){
+            guideGap_+=dt;
+            if(guideGap_<=.180000001){
+                challenger_=vibratoCandidate_=-1;challengeAge_=vibratoAge_=0;
+                const double speed=std::max(.060,cfg.get(ParameterId::Speed)/1000.);
+                command_+=-command_*(-std::expm1(-dt/speed));
+                return {m,center_,100*(m-center_),command_,std::exp2(command_/1200),{},true,speed*1000,gesture};
+            }
+        }else guideGap_=0;
         bool protectTransition=false,identityChanged=false,landingCandidate=false;
         double periodicCenter=0;
         // Two coherent opposing half cycles are measured evidence for a
@@ -223,13 +247,13 @@ public:
 private:
     void clearIdentity() noexcept {
         heldNote_=challenger_=vibratoCandidate_=-1;vibratoAge_=0;heldSource_=EffectiveSource::Dry;
-        heldMask_=0;heldEpoch_=0;heldMode_=-1;challengeAge_=challengeMin_=challengeMax_=0;
+        heldMask_=0;heldEpoch_=0;heldMode_=-1;challengeAge_=challengeMin_=challengeMax_=guideGap_=0;
     }
     // All state is per audio owner and bounded; no allocation or lookahead.
     GestureTracker gesture_{};double gestureAge_{};
     int heldNote_{-1},challenger_{-1},vibratoCandidate_{-1};double vibratoAge_{};EffectiveSource heldSource_{EffectiveSource::Dry};
     std::uint16_t heldMask_{};std::uint64_t heldEpoch_{};
-    double heldMode_{-1},challengeAge_{},challengeMin_{},challengeMax_{},gap_{},reference_{};
+    double heldMode_{-1},challengeAge_{},challengeMin_{},challengeMax_{},gap_{},guideGap_{},reference_{};
     double rate_{},center_{},pendingPitch_{},command_{},age_{},pendingAge_{};
     double priorPitch_{};std::uint64_t last_{};bool seen_{},active_{},pending_{},priorValid_{};
 };
