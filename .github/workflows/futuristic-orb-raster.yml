@@ -1,0 +1,75 @@
+name: AntiVals denser orb native raster
+on:
+  push:
+    branches: ['qualification/arsonmix-futuristic-orb-tails']
+permissions:
+  contents: read
+jobs:
+  geometry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build --parallel 2 --target editor_vm_lab
+      - run: ctest --test-dir build --output-on-failure -R editor_vm
+      - run: |
+          c++ -std=c++20 -O2 -Wall -Wextra -Werror plugin/ribbon_cache_test.cpp -o build/ribbon-cache
+          build/ribbon-cache
+  native-raster:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 2161be08821a8364445c7cc20f65627f01765683
+          path: baseline
+          persist-credentials: false
+      - name: Generate unchanged approved SVG atlas
+        shell: pwsh
+        run: |
+          npm install --prefix build-assets --no-save --ignore-scripts --no-audit --no-fund @resvg/resvg-js@2.6.2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tools/build_ui_assets.py assets/ui/AntiVals-ui.svg native-assets
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node tools/rasterize_ui.cjs native-assets build-assets
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Compile pinned baseline and candidate GDI renderers only
+        shell: pwsh
+        run: |
+          cmake -S baseline/tools/compact_ui_qualification -B build-base -A x64 "-DANTIVALS_UI_DIR=${{ github.workspace }}/native-assets"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build build-base --config Release --parallel 2 --target compact_ui
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake -S tools/compact_ui_qualification -B build-ui -A x64 "-DANTIVALS_UI_DIR=${{ github.workspace }}/native-assets"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build build-ui --config Release --parallel 2 --target compact_ui
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Compare real cache-warm paints and render candidate raster
+        shell: pwsh
+        run: |
+          Push-Location baseline
+          Write-Host 'BASELINE_25_TRAILS'
+          & "$env:GITHUB_WORKSPACE/build-base/Release/compact_ui.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Pop-Location
+          Write-Host 'CANDIDATE_37_POSES_19_VISIBLE_FILAMENTS'
+          & build-ui/Release/compact_ui.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: antivals-orb-native-${{ github.sha }}
+          path: |
+            ui-active-compact.png
+            ui-idle-later-compact.png
+            ui-default-compact.png
+            ui-trail-*.png
+            baseline/ui-active-compact.png
+            baseline/ui-idle-later-compact.png
+          if-no-files-found: error
+          retention-days: 7
