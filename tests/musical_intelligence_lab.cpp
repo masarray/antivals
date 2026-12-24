@@ -82,6 +82,62 @@ int main(){
         check(spikes==6&&samplesWet>rate*1.4&&spikeRender.faults()==0&&
             spikeRender.latency()==static_cast<unsigned>(std::ceil(rate*.008)),"unchanged delay and sustained wet coverage under measured octave ambiguity");
     }
+    // Actual StreamingPitch hypotheses from a deterministic, continuous
+    // vocal-like harmonic fixture. Short attenuations of odd harmonics
+    // make the two primary detectors briefly agree at the second
+    // harmonic while the full-period lag remains measurable. No artificial
+    // hypotheses, generation resets or musical audio are injected here.
+    for(int rate:{44100,48000,96000}){
+        StreamingPitch detector;TemporalPitch temporal;EngineCore engine;
+        check(detector.prepare(rate)&&engine.prepare(rate),"harmonic ambiguity pipeline prepare");
+        const double hz=220*std::exp2(22./1200);
+        PitchEstimate prior{};
+        double phase=0;
+        unsigned observed=0,measuredConflict=0,unsupported=0,voiced=0,wet=0;
+        for(int i=0;i<4*rate;++i){
+            const double t=double(i)/rate;
+            phase+=2*std::numbers::pi*hz/rate;
+            const double z=std::fmod(t,.24);
+            const double env=z>.095&&z<.16?.025:1.;
+            const float x=static_cast<float>(env*(.42*std::sin(phase)+.09*std::sin(3*phase))+
+                .30*std::sin(2*phase+.2)+.10*std::sin(4*phase));
+            const auto y=engine.push(x);
+            check(std::isfinite(y),"harmonic ambiguity finite rendered PCM");
+            if(engine.latest().wetMix>.9)++wet;
+            if(!detector.push(x))continue;
+            ++observed;const auto& o=detector.latest();
+            const auto primary=agreedPitch(o.candidates);
+            bool supportingPrior=false;
+            if(prior.voiced&&primary.voiced){
+                const double delta=1200*std::log2(primary.hz/prior.hz);
+                const int octave=static_cast<int>(std::lround(delta/1200));
+                if(octave!=0&&std::abs(delta-1200*octave)<170){
+                    // A strong measured candidate within 20c of the last
+                    // accepted tone must be inside the existing trajectory
+                    // search, even at its bounded maximum 35c prediction.
+                    for(std::size_t k=0;k<o.hypotheses.count;++k){
+                        const auto p=o.hypotheses.values[k];
+                        if(p.voiced&&p.periodicity>=.88&&
+                           std::abs(1200*std::log2(p.hz/prior.hz))<=20)supportingPrior=true;
+                    }
+                }
+            }
+            const auto e=temporal.update(o.candidates,o.hypotheses,o.inputFault);
+            if(supportingPrior){++measuredConflict;if(!e.voiced)++unsupported;}
+            if(e.voiced){prior=e;++voiced;}
+            // This is the actual EngineCore path, not just frame inference:
+            // the independent tracker on identical input has to match its
+            // voiced authority and measured input frequency exactly.
+            check(engine.latest().voiced==e.voiced&&engine.latest().inputHz==e.hz,
+                "actual engine consumes the same measured octave decision");
+        }
+        std::cout<<"harmonic_consensus_rate="<<rate<<" observations="<<observed
+            <<" measured_conflicts="<<measuredConflict<<" supported_dry_frames="<<unsupported
+            <<" voiced_frames="<<voiced<<" wet_samples="<<wet<<" faults="<<engine.latest().rendererFaults<<'\n';
+        check(measuredConflict>=10&&unsupported==0&&wet>static_cast<unsigned>(2.*rate)&&
+            engine.latest().rendererFaults==0&&engine.latency()==static_cast<unsigned>(std::ceil(rate*.008)),
+            "real measured harmonic ambiguity retains acoustic authority without suppressing sustained wet tuning");
+    }
     Config c;c.set(ParameterId::Amount,100);c.set(ParameterId::Speed,45);c.set(ParameterId::Sustain,0);
     NoteIntent n;n.prepare(48000);MidiTargets midi;std::uint64_t frame=0;
     auto step=[&](double m){return n.update(p(midiToHz(m)),++frame*240,c,midi);};

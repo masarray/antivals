@@ -30,3 +30,19 @@ References: de Cheveigné and Kawahara, YIN, DOI 10.1121/1.1458024; Mauch and
 Dixon, pYIN, ICASSP 2014 (causal continuity concept, not a claim of implementing
 pYIN's HMM); DAFx 2023 Dynamic Pitch Warping for Expressive Vocal Retuning.
 No private audio uploaded. Physical microphone listening remains pending.
+
+Independent local replay of the owner's supplied processed wet-mid (not the
+unavailable dry mic stem) through exact base and candidate observed 2,942
+detector frames, prior-supported octave suppression 6 -> 0, total octave
+suppression 7 -> 1, voiced frames 1,971 -> 1,977. This is decision-level
+evidence only; reprocessing an already wet recording did not independently
+demonstrate better waveform quality. The user audio is not in this repository.
+
+In an independently generated continuous 222.8Hz harmonic burst fixture with
+brief odd-harmonic attenuation, the real StreamingPitch/TemporalPitch
+pipeline at 44.1/48/96k previously showed 51 measured-prior-supported misses
+per rate; candidate 0. An integrated EngineCore test now renders this exact
+fixture and independently checks actual measured prior support and retains
+wet output. Existing controlled evidence test also passed all three rates:
+6 injected consensus frames, output identical to clean evidence, no faults,
+and full post-prime wet output. Exact focused core CI validates both.
