@@ -14,10 +14,14 @@ int main(){
     PitchHypotheses h;h.add(p(440));h.add(p(220,.94));h.add(p(110));
     auto e=tracker.update({p(440),p(220)},h);
     check(e.voiced&&std::abs(e.hz-220)<1e-8,"measured candidate resolves octave disagreement");
-    check(!tracker.update(both(440),h).voiced,"isolated agreement octave spike abstains");
+    check(tracker.update(both(440),h).hz==220,"measured fundamental survives isolated consensus octave spike");
     check(tracker.update(both(220),h).voiced,"octave spike recovery");
-    for(int i=0;i<3;++i)check(!tracker.update(both(440),h).voiced,"octave confirmation");
-    check(tracker.update(both(440),h).voiced,"real octave leap admitted");
+    for(int i=0;i<3;++i)check(tracker.update(both(440),h).hz==220,"measured fundamental survives bounded octave confirmation");
+    check(tracker.update(both(440),h).hz==440,"real octave leap admitted on fourth consensus");
+    tracker.reset();
+    check(tracker.update(both(220),none).hz==220,"unsupported octave case initial lock");
+    for(int i=0;i<3;++i)check(!tracker.update(both(440),none).voiced,"no measured prior period must abstain");
+    check(tracker.update(both(440),none).hz==440,"unsupported real octave still admitted on fourth consensus");
     for(int i=0;i<8;++i)check(!tracker.update({},none).voiced,"no fabricated F0 in gap");
     check(!tracker.update({p(440),p(220)},h).voiced,"expired trajectory cannot force octave");
     check(tracker.update(both(220),none).voiced,"reacquisition");
@@ -35,6 +39,105 @@ int main(){
     PitchHypotheses farWeak;farWeak.add(p(255,.83));
     check(!tracker.update({},farWeak).voiced,"weak distant hypothesis cannot invent tone");
     tracker.reset();check(!tracker.update({},closeWeak).voiced,"weak evidence cannot seed a new note");
+    // Render real PCM through the same tracker -> note intent -> causal
+    // renderer path used by EngineCore. Deliberately inject 1/2/3 frame
+    // octave consensus spikes; each frame still contains the measured
+    // fundamental of this continuous voice. Compared with identical clean
+    // evidence, no audible control/PCM discontinuity may be introduced.
+    for(int rate:{44100,48000,96000}){
+        TemporalPitch cleanTrack,spikeTrack;NoteIntent cleanIntent,spikeIntent;
+        RealtimeRenderer cleanRender,spikeRender;
+        check(cleanIntent.prepare(rate)&&spikeIntent.prepare(rate)&&
+            cleanRender.prepare(rate,8,true)&&spikeRender.prepare(rate,8,true),"octave continuity prepare");
+        Config config;MidiTargets midi;PitchEstimate cleanPitch{},spikePitch{};
+        CorrectionIntent cleanCmd{},spikeCmd{};const double hz=midiToHz(57.30);
+        unsigned hop=static_cast<unsigned>(std::lround(rate/(rate==96000?8.:4.)*.005))*(rate==96000?8u:4u);
+        unsigned observations=0,spikes=0,samplesWet=0;
+        double phase=0;
+        for(int i=0;i<rate*2;++i){
+            if(static_cast<unsigned>(i)%hop==0){
+                ++observations;
+                const bool spike=observations==121||(observations>=181&&observations<=182)||
+                    (observations>=241&&observations<=243);
+                PitchHypotheses measured;measured.add(p(hz,.94));measured.add(p(2*hz,.99));
+                cleanPitch=cleanTrack.update(both(hz),measured);
+                spikePitch=spikeTrack.update(both(spike?2*hz:hz),measured);
+                cleanCmd=cleanIntent.update(cleanPitch,i+1,config,midi);
+                spikeCmd=spikeIntent.update(spikePitch,i+1,config,midi);
+                if(spike){
+                    ++spikes;
+                    check(spikePitch.voiced&&std::abs(spikePitch.hz-hz)<1e-8&&
+                        spikeCmd.target.target.note==cleanCmd.target.target.note,"measured octave ambiguity retains actual note authority");
+                }
+            }
+            phase+=2*std::numbers::pi*hz/rate;
+            const float x=static_cast<float>(.45*std::sin(phase)+.22*std::sin(2*phase+.3)+.09*std::sin(3*phase-.2));
+            const auto clean=cleanRender.push(x,cleanPitch.hz,cleanCmd.ratio,cleanPitch.voiced);
+            const auto spike=spikeRender.push(x,spikePitch.hz,spikeCmd.ratio,spikePitch.voiced);
+            check(clean==spike,"transient octave ambiguity introduces no output difference");
+            if(i>rate/2&&spikeRender.mix()>.99)++samplesWet;
+        }
+        std::cout<<"octave_consensus_continuity_rate="<<rate<<" transient_frames="<<spikes
+            <<" wet_samples="<<samplesWet<<" PCM_bit_identical=1 faults="<<spikeRender.faults()<<'\n';
+        check(spikes==6&&samplesWet>rate*1.4&&spikeRender.faults()==0&&
+            spikeRender.latency()==static_cast<unsigned>(std::ceil(rate*.008)),"unchanged delay and sustained wet coverage under measured octave ambiguity");
+    }
+    // Actual StreamingPitch hypotheses from a deterministic, continuous
+    // vocal-like harmonic fixture. Short attenuations of odd harmonics
+    // make the two primary detectors briefly agree at the second
+    // harmonic while the full-period lag remains measurable. No artificial
+    // hypotheses, generation resets or musical audio are injected here.
+    for(int rate:{44100,48000,96000}){
+        StreamingPitch detector;TemporalPitch temporal;EngineCore engine;
+        check(detector.prepare(rate)&&engine.prepare(rate),"harmonic ambiguity pipeline prepare");
+        const double hz=220*std::exp2(22./1200);
+        PitchEstimate prior{};
+        double phase=0;
+        unsigned observed=0,measuredConflict=0,unsupported=0,voiced=0,wet=0;
+        for(int i=0;i<4*rate;++i){
+            const double t=double(i)/rate;
+            phase+=2*std::numbers::pi*hz/rate;
+            const double z=std::fmod(t,.24);
+            const double env=z>.095&&z<.16?.025:1.;
+            const float x=static_cast<float>(env*(.42*std::sin(phase)+.09*std::sin(3*phase))+
+                .30*std::sin(2*phase+.2)+.10*std::sin(4*phase));
+            const auto y=engine.push(x);
+            check(std::isfinite(y),"harmonic ambiguity finite rendered PCM");
+            if(engine.latest().wetMix>.9)++wet;
+            if(!detector.push(x))continue;
+            ++observed;const auto& o=detector.latest();
+            const auto primary=agreedPitch(o.candidates);
+            bool supportingPrior=false;
+            if(prior.voiced&&primary.voiced){
+                const double delta=1200*std::log2(primary.hz/prior.hz);
+                const int octave=static_cast<int>(std::lround(delta/1200));
+                if(octave!=0&&std::abs(delta-1200*octave)<170){
+                    // A strong measured candidate within 20c of the last
+                    // accepted tone must be inside the existing trajectory
+                    // search, even at its bounded maximum 35c prediction.
+                    for(std::size_t k=0;k<o.hypotheses.count;++k){
+                        const auto p=o.hypotheses.values[k];
+                        if(p.voiced&&p.periodicity>=.88&&
+                           std::abs(1200*std::log2(p.hz/prior.hz))<=20)supportingPrior=true;
+                    }
+                }
+            }
+            const auto e=temporal.update(o.candidates,o.hypotheses,o.inputFault);
+            if(supportingPrior){++measuredConflict;if(!e.voiced)++unsupported;}
+            if(e.voiced){prior=e;++voiced;}
+            // This is the actual EngineCore path, not just frame inference:
+            // the independent tracker on identical input has to match its
+            // voiced authority and measured input frequency exactly.
+            check(engine.latest().voiced==e.voiced&&engine.latest().inputHz==e.hz,
+                "actual engine consumes the same measured octave decision");
+        }
+        std::cout<<"harmonic_consensus_rate="<<rate<<" observations="<<observed
+            <<" measured_conflicts="<<measuredConflict<<" supported_dry_frames="<<unsupported
+            <<" voiced_frames="<<voiced<<" wet_samples="<<wet<<" faults="<<engine.latest().rendererFaults<<'\n';
+        check(measuredConflict>=10&&unsupported==0&&wet>static_cast<unsigned>(2.*rate)&&
+            engine.latest().rendererFaults==0&&engine.latency()==static_cast<unsigned>(std::ceil(rate*.008)),
+            "real measured harmonic ambiguity retains acoustic authority without suppressing sustained wet tuning");
+    }
     Config c;c.set(ParameterId::Amount,100);c.set(ParameterId::Speed,45);c.set(ParameterId::Sustain,0);
     NoteIntent n;n.prepare(48000);MidiTargets midi;std::uint64_t frame=0;
     auto step=[&](double m){return n.update(p(midiToHz(m)),++frame*240,c,midi);};
