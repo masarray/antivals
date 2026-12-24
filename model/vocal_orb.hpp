@@ -121,10 +121,15 @@ inline float ringOpacity(const RibbonPose& pose,unsigned age)noexcept{
     const float l=std::clamp(pose.activity,0.f,1.f);
     if(!age)return .80f+.16f*l;
     const float fade=1.f-float(age)/float(trailCount);
-    const float idle=age%3==0?.26f*fade:.008f*fade;
+    const float idle=age%3==0?.34f*fade:.008f*fade;
     // More time-delayed filaments, with softer distant energy rather than
     // stacking an equally bright ring at every age.
-    return idle*(1.f-l)+(.035f+.42f*fade)*l;
+    return idle*(1.f-l)+(.055f+.46f*fade)*l;
+}
+// A small optical inset separates temporal traces even when idle motion is
+// restrained. These are visual afterimages, not invented audio energy.
+inline float ringTrailScale(const RibbonPose& pose,unsigned age)noexcept{
+    return 1.f-float(age)*(.36f+.08f*(1.f-std::clamp(pose.activity,0.f,1.f)))/ringRadius;
 }
 inline unsigned ringInkClass(unsigned age)noexcept{return age==0?2u:age<fullResolutionTrailCount?1u:0u;}
 inline float ringStroke(unsigned age)noexcept{return age==0?3.f:age<fullResolutionTrailCount?.96f:.78f;}

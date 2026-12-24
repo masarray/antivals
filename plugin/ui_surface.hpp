@@ -33,6 +33,12 @@ private:
     };
     mutable std::array<RibbonInk,inkBuckets*3> ribbonInk_{};
     Gdiplus::Pen* ribbonPen(float alpha,unsigned age)const;
+    void paintRibbon(Gdiplus::Graphics&,const RibbonMotion&,unsigned age)const;
+    void paintFarRibbons(Gdiplus::Graphics&,const RibbonMotion&,float sx,float sy,bool cacheable)const;
+    mutable std::unique_ptr<Gdiplus::Bitmap> farRibbonLayer_;
+    mutable unsigned farHead_{};
+    mutable float farPhase_{},farScaleX_{},farScaleY_{};
+    mutable bool farValid_{},farActive_{};
     mutable std::array<std::unique_ptr<Gdiplus::Bitmap>,2> historyStrips_{};
     mutable EnergyHistory cachedHistory_{};
     mutable bool historyValid_{};

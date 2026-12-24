@@ -85,6 +85,7 @@ int main(){
     unsigned idleTrails=0;
     for(unsigned age=0;age<trailCount;++age)idleTrails+=ringOpacity(motion.at(age),age)>=.018f;
     check(idleTrails>=10&&trailSegmentBudget<=25*ribbonSegments);
+    check(ringTrailScale(motion.at(0),0)==1.f&&ringTrailScale(motion.at(trailCount-1),trailCount-1)<.90f&&ringTrailScale(motion.at(trailCount-1),trailCount-1)>.84f);
     std::cout<<"Orb filaments idle="<<idleTrails<<", active="<<activeTrails<<", max submitted segments="<<trailSegmentBudget<<'\\n';
     std::cout<<"Circular trail: idle radial span="<<idleRange<<", active radial span="<<activeRange<<" px; delayed pose identity and closure PASS\n";
     EnergyHistory history;
