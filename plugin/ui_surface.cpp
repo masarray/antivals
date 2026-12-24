@@ -71,7 +71,7 @@ void activeKeyLamp(Graphics& g,const antivals::ui::Rect& r,bool black){
     SolidBrush highlight(Color(255,230,255,251));g.FillRectangle(&highlight,face.X+3,face.GetBottom()-4,face.Width-6,2.5f);
 }
 }
-Surface::~Surface(){staticLayer_.reset();farRibbonLayer_.reset();for(auto& strip:historyStrips_)strip.reset();for(auto& ink:ribbonInk_){ink.pen.reset();ink.brush.reset();}atlas_.reset();if(stream_)stream_->Release();if(token_)GdiplusShutdown(token_);}
+Surface::~Surface(){staticLayer_.reset();for(auto& strip:historyStrips_)strip.reset();for(auto& ink:ribbonInk_){ink.pen.reset();ink.brush.reset();}atlas_.reset();if(stream_)stream_->Release();if(token_)GdiplusShutdown(token_);}
 bool Surface::open()noexcept{
     if(atlas_)return true;if(token_)return false;
     GdiplusStartupInput input;if(GdiplusStartup(&token_,&input,nullptr)!=Ok){token_=0;return false;}
@@ -247,40 +247,6 @@ void Surface::paintRibbon(Graphics& g,const RibbonMotion& motion,unsigned age)co
     if(age<fullResolutionTrailCount)draw(ribbonPoints_.resolve(motion,age));
     else draw(ribbonPoints_.resolveCoarse(motion,age));
 }
-void Surface::paintFarRibbons(Graphics& g,const RibbonMotion& motion,float sx,float sy,bool cacheable)const{
-    constexpr float x=ringX-244.f,y=ringY-160.f,w=488.f,h=320.f;
-    const auto drawFar=[&](Graphics& target){
-        for(unsigned age=trailCount;age-->fullResolutionTrailCount;)paintRibbon(target,motion,age);
-    };
-    if(!cacheable){drawFar(g);return;}
-    const int px=int(std::ceil(w*sx)),py=int(std::ceil(h*sy));
-    if(px<=0||py<=0){drawFar(g);return;}
-    try{
-        if(!farRibbonLayer_||farRibbonLayer_->GetWidth()!=px||farRibbonLayer_->GetHeight()!=py||
-           farScaleX_!=sx||farScaleY_!=sy){
-            farRibbonLayer_=std::make_unique<Bitmap>(px,py,PixelFormat32bppPARGB);
-            farValid_=false;farScaleX_=sx;farScaleY_=sy;
-        }
-        if(farRibbonLayer_->GetLastStatus()!=Ok){farRibbonLayer_.reset();farValid_=false;drawFar(g);return;}
-        const bool active=motion.at(0).activity>.025f;
-        const unsigned steps=(motion.head+trailCount-farHead_)%trailCount;
-        // Distant, dim temporal traces are intentionally calmer. Refresh at
-        // 30 Hz active / 15 Hz idle, while the luminous core remains at the
-        // original 60 / 30 Hz. One alpha composite replaces many repeated
-        // antialiased DrawLines on the intervening frames.
-        if(!farValid_||active!=farActive_||steps>=(active?2u:4u)||
-           (motion.phase==0.f&&farPhase_!=0.f)){
-            Graphics cached(farRibbonLayer_.get());cached.Clear(Color(0,0,0,0));
-            cached.SetSmoothingMode(SmoothingModeAntiAlias);
-            Matrix map(sx,0.f,0.f,sy,-x*sx,-y*sy);cached.SetTransform(&map);
-            drawFar(cached);farHead_=motion.head;farPhase_=motion.phase;farActive_=active;farValid_=true;
-        }
-        const auto oldMode=g.GetCompositingMode();const auto oldInterpolation=g.GetInterpolationMode();
-        g.SetCompositingMode(CompositingModeSourceOver);g.SetInterpolationMode(InterpolationModeNearestNeighbor);
-        g.DrawImage(farRibbonLayer_.get(),RectF(x,y,w,h),0.f,0.f,float(px),float(py),UnitPixel);
-        g.SetCompositingMode(oldMode);g.SetInterpolationMode(oldInterpolation);
-    }catch(...){farRibbonLayer_.reset();farValid_=false;drawFar(g);}
-}
 void Surface::paint(Graphics& g,const EditorState& s)const{
     if(!atlas_)return;
     Matrix transform;g.GetTransform(&transform);REAL m[6]{};transform.GetElements(m);
@@ -310,8 +276,8 @@ void Surface::paint(Graphics& g,const EditorState& s)const{
     const auto& c=s.config;const auto src=std::clamp(int(c.get(ParameterId::Source)),0,3);
     const bool isBypassed=c.get(ParameterId::Bypass)!=0||(s.hostCaption&&s.captionPower>0);
     const int noteDetected=shownNote(s);
-    paintFarRibbons(g,s.ribbonMotion,m[0],m[3],cacheable);
-    for(unsigned age=fullResolutionTrailCount;age-->0;)paintRibbon(g,s.ribbonMotion,age);
+    // All visible filaments update at the original animation cadence.
+    for(unsigned age=trailCount;age-->0;)paintRibbon(g,s.ribbonMotion,age);
     if(noteDetected>=0){
         const auto note=std::wstring(notes[noteDetected%12])+std::to_wstring(noteDetected/12-1);
         dotoText(g,*atlas_,note,int(ringX),292,72.f/65.f);

@@ -58,7 +58,7 @@ jobs:
           & "$env:GITHUB_WORKSPACE/build-base/Release/compact_ui.exe"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Pop-Location
-          Write-Host 'CANDIDATE_37_TRAILS'
+          Write-Host 'CANDIDATE_37_POSES_19_VISIBLE_FILAMENTS'
           & build-ui/Release/compact_ui.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a

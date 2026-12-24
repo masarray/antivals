@@ -57,7 +57,8 @@ struct OrbPoint {float x{},y{};};
 inline constexpr int ribbonCount=37,ribbonSegments=160;
 inline constexpr unsigned fullResolutionTrailCount=9,coarseRibbonSegments=ribbonSegments/2;
 // Maximum geometry submitted to DrawLines: less than the former 25×160 path.
-inline constexpr unsigned trailSegmentBudget=fullResolutionTrailCount*ribbonSegments+(ribbonCount-fullResolutionTrailCount)*coarseRibbonSegments;
+inline constexpr unsigned drawnTrailCount=(ribbonCount+1)/2,fullDrawnTrailCount=(fullResolutionTrailCount+1)/2;
+inline constexpr unsigned trailSegmentBudget=fullDrawnTrailCount*ribbonSegments+(drawnTrailCount-fullDrawnTrailCount)*coarseRibbonSegments;
 static_assert(ribbonSegments%2==0&&trailSegmentBudget<=25*ribbonSegments);
 inline float orbMean(const OrbLevels& a,bool output)noexcept{
     float sum=0;for(unsigned i=0;i<orbBins;++i)sum+=a[i+(output?orbBins:0)];return sum/orbBins;
@@ -120,19 +121,22 @@ struct RingGeometry {
 inline float ringOpacity(const RibbonPose& pose,unsigned age)noexcept{
     const float l=std::clamp(pose.activity,0.f,1.f);
     if(!age)return .80f+.16f*l;
+    // Draw alternating historical poses for open, readable filaments, not
+    // a dense opaque band. Idle keeps every second visible filament.
+    if(age%2!=0)return 0.f;
     const float fade=1.f-float(age)/float(trailCount);
-    const float idle=age%3==0?.34f*fade:.008f*fade;
+    const float idle=age%4==0?.36f*fade:0.f;
     // More time-delayed filaments, with softer distant energy rather than
     // stacking an equally bright ring at every age.
-    return idle*(1.f-l)+(.055f+.46f*fade)*l;
+    return idle*(1.f-l)+(.075f+.52f*fade)*l;
 }
 // A small optical inset separates temporal traces even when idle motion is
 // restrained. These are visual afterimages, not invented audio energy.
 inline float ringTrailScale(const RibbonPose& pose,unsigned age)noexcept{
-    return 1.f-float(age)*(.36f+.08f*(1.f-std::clamp(pose.activity,0.f,1.f)))/ringRadius;
+    return 1.f-float(age)*(.54f+.08f*(1.f-std::clamp(pose.activity,0.f,1.f)))/ringRadius;
 }
 inline unsigned ringInkClass(unsigned age)noexcept{return age==0?2u:age<fullResolutionTrailCount?1u:0u;}
-inline float ringStroke(unsigned age)noexcept{return age==0?3.f:age<fullResolutionTrailCount?.96f:.78f;}
+inline float ringStroke(unsigned age)noexcept{return age==0?3.f:age<fullResolutionTrailCount?1.15f:.98f;}
 // Visual timer policy only; idle 30 Hz, audio-reactive 60 Hz, hidden 10 Hz.
 // A little hysteresis prevents toggling if the RMS envelope is near zero.
 inline constexpr unsigned idlePaintMs=33,activePaintMs=16,hiddenPaintMs=100;
