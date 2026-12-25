@@ -31,8 +31,8 @@ private:
         std::unique_ptr<Gdiplus::LinearGradientBrush> brush;
         std::unique_ptr<Gdiplus::Pen> pen;
     };
-    mutable std::array<RibbonInk,inkBuckets*3> ribbonInk_{};
-    Gdiplus::Pen* ribbonPen(float alpha,unsigned age)const;
+    mutable std::array<RibbonInk,inkBuckets*5> ribbonInk_{};
+    Gdiplus::Pen* ribbonPen(float alpha,unsigned age,bool halo=false)const;
     void paintRibbon(Gdiplus::Graphics&,const RibbonMotion&,unsigned age)const;
     mutable std::array<std::unique_ptr<Gdiplus::Bitmap>,2> historyStrips_{};
     mutable EnergyHistory cachedHistory_{};

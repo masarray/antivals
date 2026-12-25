@@ -202,9 +202,10 @@ void Surface::paintStatic(Graphics& g,const EditorState& s,KeyPanel kp)const{
     dotoText(g,a,value,982,624,panelScale);
     label(g,detail,908,644,148,24,12,muted);
 }
-Gdiplus::Pen* Surface::ribbonPen(float alpha,unsigned age)const{
+Gdiplus::Pen* Surface::ribbonPen(float alpha,unsigned age,bool halo)const{
     const auto bucket=unsigned(std::clamp(std::lround(alpha*(inkBuckets-1)),0l,long(inkBuckets-1)));
-    auto& ink=ribbonInk_[ringInkClass(age)*inkBuckets+bucket];
+    const auto inkClass=halo?(age==0?4u:3u):ringInkClass(age);
+    auto& ink=ribbonInk_[inkClass*inkBuckets+bucket];
     if(ink.pen)return ink.pen.get();
     const auto opacity=BYTE(std::lround(float(bucket)*255.f/(inkBuckets-1)));
     try{
@@ -215,7 +216,7 @@ Gdiplus::Pen* Surface::ribbonPen(float alpha,unsigned age)const{
         if(gradient->GetLastStatus()!=Ok||gradient->SetInterpolationColors(colors,positions,5)!=Ok)return nullptr;
         Matrix transform(288.f*ringAspect,0.f,0.f,288.f,ringX-144.f*ringAspect,ringY-144.f);
         if(gradient->SetTransform(&transform)!=Ok)return nullptr;
-        auto pen=std::make_unique<Pen>(gradient.get(),ringStroke(age));
+        auto pen=std::make_unique<Pen>(gradient.get(),halo?ringHaloStroke(age):ringStroke(age));
         if(pen->GetLastStatus()!=Ok)return nullptr;
         ink.brush=std::move(gradient);ink.pen=std::move(pen);
         return ink.pen.get();
@@ -233,10 +234,15 @@ void Surface::paintRibbon(Graphics& g,const RibbonMotion& motion,unsigned age)co
             const float scale=ringTrailScale(pose,age);
             for(auto& p:points){p.X=ringX+(p.X-ringX)*scale;p.Y=ringY+(p.Y-ringY)*scale;}
         }
+        // Colour-matched optical bloom, only on the newest four afterimages
+        // and the main ring. Same cached geometry/gradient, no blur/filter,
+        // new timer, bitmap allocation or audio-thread work.
+        const float haloAlpha=ringHaloOpacity(pose,age);
+        if(haloAlpha>=.018f)if(auto* halo=ribbonPen(haloAlpha,age,true))
+            g.DrawLines(halo,points.data(),int(points.size()));
         if(age==0){
-            Pen halo(Color(BYTE(29+46*pose.activity),94,123,255),15.f);g.DrawLines(&halo,points.data(),int(points.size()));
-            Pen glow(Color(BYTE(62+78*pose.activity),142,168,255),7.5f);g.DrawLines(&glow,points.data(),int(points.size()));
-            Pen inner(Color(BYTE(90+75*pose.activity),207,222,255),4.5f);g.DrawLines(&inner,points.data(),int(points.size()));
+            Pen glow(Color(BYTE(62+78*pose.activity),142,168,255),8.4f);g.DrawLines(&glow,points.data(),int(points.size()));
+            Pen inner(Color(BYTE(102+75*pose.activity),222,237,255),5.2f);g.DrawLines(&inner,points.data(),int(points.size()));
         }
         if(auto* line=ribbonPen(alpha,age))g.DrawLines(line,points.data(),int(points.size()));
         else{

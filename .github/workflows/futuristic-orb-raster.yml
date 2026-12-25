@@ -27,7 +27,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: 2161be08821a8364445c7cc20f65627f01765683
+          ref: 4737176b35bf287a6ab5abd8292b10421912705a
           path: baseline
           persist-credentials: false
       - name: Generate unchanged approved SVG atlas
@@ -54,11 +54,11 @@ jobs:
         shell: pwsh
         run: |
           Push-Location baseline
-          Write-Host 'BASELINE_25_TRAILS'
+          Write-Host 'BASELINE_SPACED_37_POSES'
           & "$env:GITHUB_WORKSPACE/build-base/Release/compact_ui.exe"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Pop-Location
-          Write-Host 'CANDIDATE_37_POSES_19_VISIBLE_FILAMENTS'
+          Write-Host 'CANDIDATE_THICK_LUMINOUS_19_FILAMENTS'
           & build-ui/Release/compact_ui.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
