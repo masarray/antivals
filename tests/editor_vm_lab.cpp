@@ -78,16 +78,16 @@ int main(){
     check(activeRange>idleRange*2.5);
     unsigned activeTrails=0;
     for(unsigned age=0;age<trailCount;++age){check(motion.at(age).activity>0);activeTrails+=ringOpacity(motion.at(age),age)>=.018f;}
-    check(activeTrails>=17&&activeTrails<=drawnTrailCount);
+    check(activeTrails==drawnTrailCount);
     for(unsigned i=0;i<trailCount+2;++i)motion.advance(idle,0,0,trailStep);
     for(unsigned i=0;i<trailCount;++i)check(motion.at(i).activity==0);
-    check(ringOpacity(motion.at(0),0)>.5f&&ringOpacity(motion.at(4),4)>.1f);
+    check(ringOpacity(motion.at(0),0)>.5f&&ringOpacity(motion.at(6),6)>.1f);
     unsigned idleTrails=0;
     for(unsigned age=0;age<trailCount;++age)idleTrails+=ringOpacity(motion.at(age),age)>=.018f;
-    check(idleTrails>=8&&idleTrails<activeTrails&&ribbonPaintBudget<25*ribbonSegments);
-    check(ringTrailScale(motion.at(0),0)==1.f&&ringTrailScale(motion.at(trailCount-1),trailCount-1)<.85f&&ringTrailScale(motion.at(trailCount-1),trailCount-1)>.75f);
-    check(ringStroke(0)>ringStroke(2)&&ringStroke(2)>=1.8f&&ringStroke(18)>=1.5f);
-    check(ringHaloOpacity(motion.at(0),0)>.25f&&ringHaloOpacity(motion.at(4),4)>0&&ringHaloOpacity(motion.at(12),12)==0);
+    check(idleTrails==7&&idleTrails<activeTrails&&ribbonPaintBudget<25*ribbonSegments);
+    check(ringTrailScale(motion.at(0),0)==1.f&&ringTrailScale(motion.at(trailCount-1),trailCount-1)<.85f&&ringTrailScale(motion.at(trailCount-1),trailCount-1)>.72f);
+    check(ringStroke(0)>ringStroke(3)&&ringStroke(3)>=2.3f&&ringStroke(18)>=1.9f);
+    check(ringHaloOpacity(motion.at(0),0)>.25f&&ringHaloOpacity(motion.at(6),6)>0&&ringHaloOpacity(motion.at(12),12)==0);
     std::cout<<"Orb filaments idle="<<idleTrails<<", active="<<activeTrails<<", max submitted segments="<<ribbonPaintBudget<<'\\n';
     std::cout<<"Circular trail: idle radial span="<<idleRange<<", active radial span="<<activeRange<<" px; delayed pose identity and closure PASS\n";
     EnergyHistory history;

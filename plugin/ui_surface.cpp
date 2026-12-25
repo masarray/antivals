@@ -234,7 +234,7 @@ void Surface::paintRibbon(Graphics& g,const RibbonMotion& motion,unsigned age)co
             const float scale=ringTrailScale(pose,age);
             for(auto& p:points){p.X=ringX+(p.X-ringX)*scale;p.Y=ringY+(p.Y-ringY)*scale;}
         }
-        // Colour-matched optical bloom, only on the newest four afterimages
+        // Colour-matched optical bloom, only on the newest two afterimages
         // and the main ring. Same cached geometry/gradient, no blur/filter,
         // new timer, bitmap allocation or audio-thread work.
         const float haloAlpha=ringHaloOpacity(pose,age);
